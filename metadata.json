@@ -1,0 +1,6 @@
+{
+  "name": "AI Knowledge Hub – Hệ thống quản lý tri thức thông minh",
+  "description": "Nền tảng quản lý, tra cứu, hỏi đáp có dẫn nguồn và phân tích tài liệu thông minh ứng dụng trí tuệ nhân tạo cho tổ chức và doanh nghiệp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
