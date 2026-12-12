@@ -1,57 +1,57 @@
 interface BrandLogoProps {
   compact?: boolean;
   inverted?: boolean;
+  showSubtitle?: boolean;
+  size?: 'sidebar' | 'default' | 'lg';
 }
 
 /**
- * Biểu trưng thương hiệu Ấn Thư — Con dấu vuông đỏ son khắc hình gáy hồ sơ tối giản.
+ * Biểu trưng chính thức AI Knowledge Hub – nhúng trực tiếp logo-full.svg / logo-mark.svg.
  */
-export function BrandLogo({ compact = false, inverted = false }: BrandLogoProps) {
-  return (
-    <div className="flex items-center gap-2.5 min-w-0 select-none">
-      <div
-        className={`w-8 h-8 rounded-[5px] flex items-center justify-center shrink-0 border-2 ${
-          inverted
-            ? 'border-seal-400 bg-seal-600/20 text-paper-50'
-            : 'border-seal-600 dark:border-seal-400 bg-seal-600 dark:bg-seal-500/90 text-paper-50'
-        }`}
-      >
-        <svg
-          width="17"
-          height="17"
-          viewBox="0 0 20 20"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          {/* Khung viền trong con dấu */}
-          <rect
-            x="2"
-            y="2"
-            width="16"
-            height="16"
-            rx="1.5"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            strokeOpacity="0.85"
-          />
-          {/* Gáy hồ sơ và hai nét chữ ấn triện */}
-          <path d="M6.5 5.2V14.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M9.5 6.8H14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-          <path d="M9.5 10H13.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-          <path d="M9.5 13.2H14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-      </div>
+export function BrandLogo({
+  compact = false,
+  inverted = false,
+  size = 'default',
+}: BrandLogoProps) {
+  if (compact) {
+    return (
+      <img
+        src="/logo-mark.svg"
+        alt="AI Knowledge Hub"
+        className="w-8 h-8 rounded-[7px] shrink-0 object-contain select-none"
+      />
+    );
+  }
 
-      {!compact && (
-        <span
-          className={`font-display text-[17px] font-semibold tracking-tight whitespace-nowrap ${
-            inverted ? 'text-paper-50' : 'text-ink-900 dark:text-paper-100'
-          }`}
-        >
-          Ấn Thư
-        </span>
-      )}
-    </div>
+  const heightClass =
+    size === 'sidebar'
+      ? 'h-9 max-w-[186px]'
+      : size === 'lg'
+        ? 'h-11'
+        : 'h-9 sm:h-10';
+
+  if (inverted) {
+    return (
+      <img
+        src="/logo-full-dark.svg"
+        alt="AI Knowledge Hub – Hệ thống quản lý tri thức thông minh"
+        className={`${heightClass} w-auto object-contain select-none`}
+      />
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center min-w-0 select-none">
+      <img
+        src="/logo-full.svg"
+        alt="AI Knowledge Hub – Hệ thống quản lý tri thức thông minh"
+        className={`${heightClass} w-auto object-contain dark:hidden`}
+      />
+      <img
+        src="/logo-full-dark.svg"
+        alt="AI Knowledge Hub – Hệ thống quản lý tri thức thông minh"
+        className={`${heightClass} w-auto object-contain hidden dark:block`}
+      />
+    </span>
   );
 }

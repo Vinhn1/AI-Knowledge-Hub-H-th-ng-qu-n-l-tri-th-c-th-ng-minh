@@ -2,23 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bookmark, BookmarkCheck, Filter, MoreHorizontal, Search, Trash2 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { searchService } from '../services/searchService';
-import { filterAccessibleDocuments, normalizeVietnamese } from '../utils/knowledgeEngine';
+import { normalizeVietnamese } from '../utils/knowledgeEngine';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SealStamp } from '../components/ui/ArchivalPrimitives';
 import type { LegalStatus, SearchMode, SearchResult } from '../types/entities';
 
-const DEMO_QUERY = 'Quy định về việc đánh giá kết quả học tập của sinh viên';
+const ORG_DEMO_QUERY = 'Quy định về việc đánh giá kết quả học tập của sinh viên';
 
 export function SearchPage() {
   const [searchParams] = useSearchParams();
 
-  const documents = useAppStore((s) => s.documents);
-  const chunks = useAppStore((s) => s.chunks);
-  const repositories = useAppStore((s) => s.repositories);
-  const folders = useAppStore((s) => s.folders);
-  const currentUser = useAppStore((s) => s.currentUser);
-  const permissions = useAppStore((s) => s.permissions);
   const savedSearches = useAppStore((s) => s.savedSearches);
   const addSearchHistory = useAppStore((s) => s.addSearchHistory);
   const saveSearch = useAppStore((s) => s.saveSearch);
@@ -26,7 +21,20 @@ export function SearchPage() {
   const openDocumentPreview = useAppStore((s) => s.openDocumentPreview);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const [query, setQuery] = useState(searchParams.get('q') ?? DEMO_QUERY);
+  const {
+    activeWorkspace,
+    activeWorkspaceId,
+    workspaceCacheVersion,
+    capabilities,
+    documents: accessibleDocs,
+    chunks: accessibleChunks,
+    repositories: accessibleRepos,
+    folders: accessibleFolders,
+  } = useWorkspaceScope();
+
+  const [query, setQuery] = useState(
+    searchParams.get('q') ?? (activeWorkspaceId === 'ws-org-dcl' ? ORG_DEMO_QUERY : '')
+  );
   const [mode, setMode] = useState<SearchMode>('hybrid');
   const [repoFilter, setRepoFilter] = useState('all');
   const [legalFilter, setLegalFilter] = useState<'all' | LegalStatus>('all');
@@ -41,20 +49,20 @@ export function SearchPage() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  const accessibleDocs = useMemo(
-    () => filterAccessibleDocuments(documents, repositories, currentUser, permissions),
-    [documents, repositories, currentUser, permissions]
-  );
-
-  const accessibleChunks = useMemo(() => {
-    const ids = new Set(accessibleDocs.map((d) => d.id));
-    return chunks.filter((c) => ids.has(c.documentId));
-  }, [chunks, accessibleDocs]);
-
   const availableTopics = useMemo(
-    () => Array.from(new Set(accessibleDocs.flatMap((d) => d.topics))).sort((a, b) => a.localeCompare(b, 'vi')),
+    () =>
+      Array.from(new Set(accessibleDocs.flatMap((d) => d.topics))).sort((a, b) =>
+        a.localeCompare(b, 'vi')
+      ),
     [accessibleDocs]
   );
+
+  // Khi chuyển không gian làm việc, đặt lại bộ lọc kho & xóa kết quả cũ
+  useEffect(() => {
+    setRepoFilter('all');
+    setTopicFilter('all');
+    setResults([]);
+  }, [activeWorkspaceId]);
 
   const executeSearch = async (targetQuery = query, targetMode = mode) => {
     const q = targetQuery.trim();
@@ -69,8 +77,8 @@ export function SearchPage() {
         mode: targetMode,
         documents: accessibleDocs,
         chunks: accessibleChunks,
-        repositories,
-        folders,
+        repositories: accessibleRepos,
+        folders: accessibleFolders,
         filters: {
           repositoryId: repoFilter,
           legalStatus: legalFilter,
@@ -93,11 +101,24 @@ export function SearchPage() {
     if (qParam) {
       setQuery(qParam);
       void executeSearch(qParam, mode);
-    } else {
+    } else if (query.trim()) {
       void executeSearch(query, mode);
+    } else {
+      setResults([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, repoFilter, legalFilter, formatFilter, topicFilter, dateFrom, dateTo, currentUser.id, currentUser.role]);
+  }, [
+    mode,
+    repoFilter,
+    legalFilter,
+    formatFilter,
+    topicFilter,
+    dateFrom,
+    dateTo,
+    activeWorkspaceId,
+    workspaceCacheVersion,
+    accessibleDocs.length,
+  ]);
 
   const isSaved = savedSearches.some((s) => s.query === query.trim() && s.mode === mode);
   const activeFilters =
@@ -112,7 +133,11 @@ export function SearchPage() {
     const normalizedTargets = new Set(
       terms
         .flatMap((t) => normalizeVietnamese(t).split(' '))
-        .filter((w) => w.length >= 3 && !['cua', 'cho', 'voi', 'cac', 'nay', 'nhu', 'the', 'nao', 'viec'].includes(w))
+        .filter(
+          (w) =>
+            w.length >= 3 &&
+            !['cua', 'cho', 'voi', 'cac', 'nay', 'nhu', 'the', 'nao', 'viec'].includes(w)
+        )
     );
     if (normalizedTargets.size === 0) return snippet;
 
@@ -133,8 +158,14 @@ export function SearchPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-5 sm:px-8 py-7 space-y-6">
-      {/* 1 thanh công cụ gọn */}
       <div className="space-y-3">
+        <div className="flex items-center justify-between text-xs text-ink-500 dark:text-night-400">
+          <span className="font-mono uppercase tracking-wider">
+            Tìm trong: {activeWorkspace?.name ?? ''}
+          </span>
+          <span className="font-mono">{accessibleDocs.length} tài liệu khả dụng</span>
+        </div>
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -148,7 +179,7 @@ export function SearchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Tìm kiếm văn bản"
-            placeholder="Nhập từ khóa, ý nghĩa hoặc số hiệu..."
+            placeholder={`Nhập từ khóa, ý nghĩa hoặc số hiệu trong ${activeWorkspace?.name ?? 'không gian'}...`}
             className="flex-1 bg-transparent py-2 px-1 text-sm text-ink-900 dark:text-paper-100 placeholder:text-ink-400 focus:outline-none"
           />
           <button
@@ -160,7 +191,6 @@ export function SearchPage() {
         </form>
 
         <div className="flex flex-wrap items-center justify-between gap-2 relative">
-          {/* 3 chế độ tìm kiếm */}
           <div role="tablist" className="inline-flex items-center gap-4 text-xs">
             {[
               { id: 'keyword', label: 'Từ khóa' },
@@ -201,17 +231,19 @@ export function SearchPage() {
               Lọc{activeFilters > 0 ? ` (${activeFilters})` : ''}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSavedOpen((v) => !v);
-                setFilterOpen(false);
-              }}
-              aria-label="Truy vấn đã lưu"
-              className="p-1.5 rounded border border-paper-300 dark:border-night-700 text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
-            >
-              <MoreHorizontal className="w-3.5 h-3.5" />
-            </button>
+            {capabilities.canUsePersistentHistory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSavedOpen((v) => !v);
+                  setFilterOpen(false);
+                }}
+                aria-label="Truy vấn đã lưu"
+                className="p-1.5 rounded border border-paper-300 dark:border-night-700 text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
+              >
+                <MoreHorizontal className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {filterOpen && (
@@ -225,7 +257,7 @@ export function SearchPage() {
                   className="w-full px-2.5 py-1.5 rounded bg-paper-100 dark:bg-night-950 border border-paper-300 dark:border-night-700"
                 >
                   <option value="all">Tất cả kho</option>
-                  {repositories.map((r) => (
+                  {accessibleRepos.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
@@ -331,7 +363,11 @@ export function SearchPage() {
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded bg-paper-200/70 dark:bg-night-850 text-ink-800 dark:text-paper-100 font-medium cursor-pointer"
               >
-                {isSaved ? <BookmarkCheck className="w-3.5 h-3.5 text-seal-600" /> : <Bookmark className="w-3.5 h-3.5" />}
+                {isSaved ? (
+                  <BookmarkCheck className="w-3.5 h-3.5 text-seal-600" />
+                ) : (
+                  <Bookmark className="w-3.5 h-3.5" />
+                )}
                 {isSaved ? 'Đã lưu truy vấn này' : 'Lưu truy vấn hiện tại'}
               </button>
               <div className="border-t border-paper-200 dark:border-night-800 pt-2 space-y-1">
@@ -366,16 +402,17 @@ export function SearchPage() {
         </div>
       </div>
 
-      {/* Results count */}
       <p className="text-xs font-mono tabular-nums text-ink-500 dark:text-night-400">
         {loading ? 'Đang tìm...' : `${results.length} kết quả · ${elapsedMs} ms`}
       </p>
 
-      {/* Single Main Results Column */}
       {loading ? (
         <div className="space-y-4">
           {[1, 2, 3].map((n) => (
-            <div key={n} className="py-4 border-b border-paper-300/70 dark:border-night-800 animate-pulse space-y-2">
+            <div
+              key={n}
+              className="py-4 border-b border-paper-300/70 dark:border-night-800 animate-pulse space-y-2"
+            >
               <div className="h-4 w-2/3 bg-paper-200 dark:bg-night-850 rounded" />
               <div className="h-3 w-full bg-paper-200/70 dark:bg-night-850 rounded" />
             </div>
@@ -384,18 +421,25 @@ export function SearchPage() {
       ) : results.length === 0 ? (
         <EmptyState
           title="Không có kết quả trùng khớp"
+          description={`Không tìm thấy tài liệu phù hợp trong ${activeWorkspace?.name ?? 'không gian làm việc hiện tại'}.`}
           action={
-            <button
-              type="button"
-              onClick={() => {
-                setQuery(DEMO_QUERY);
-                setMode('semantic');
-                void executeSearch(DEMO_QUERY, 'semantic');
-              }}
-              className="text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
-            >
-              Thử truy vấn mẫu
-            </button>
+            accessibleDocs.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const sample =
+                    activeWorkspaceId === 'ws-org-dcl'
+                      ? ORG_DEMO_QUERY
+                      : accessibleDocs[0].title;
+                  setQuery(sample);
+                  setMode('hybrid');
+                  void executeSearch(sample, 'hybrid');
+                }}
+                className="text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
+              >
+                Thử tìm văn bản mẫu
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -419,7 +463,10 @@ export function SearchPage() {
                       {' · '}
                       {res.repositoryName}
                       {isExpired && (
-                        <span className="text-seal-600 dark:text-seal-400 font-medium"> · Hết hiệu lực</span>
+                        <span className="text-seal-600 dark:text-seal-400 font-medium">
+                          {' '}
+                          · Hết hiệu lực
+                        </span>
                       )}
                     </p>
                   </button>
@@ -431,7 +478,10 @@ export function SearchPage() {
                   />
                 </div>
                 <p className="text-sm text-ink-700 dark:text-paper-200 leading-relaxed">
-                  {highlightSnippet(res.highlightedSnippet, res.matchedTerms.length ? res.matchedTerms : [query])}
+                  {highlightSnippet(
+                    res.highlightedSnippet,
+                    res.matchedTerms.length ? res.matchedTerms : [query]
+                  )}
                 </p>
               </article>
             );

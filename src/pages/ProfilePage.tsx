@@ -1,8 +1,22 @@
 import { useRef, useState } from 'react';
-import { Check, ImagePlus, Save, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowUpRight,
+  Building2,
+  Check,
+  ImagePlus,
+  KeyRound,
+  LogOut,
+  Plus,
+  RotateCcw,
+  Save,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { authService } from '../services/authService';
-import { getRoleCapabilities } from '../utils/knowledgeEngine';
+import { buildWorkspacePath, WORKSPACE_ROLE_META } from '../utils/workspaceScope';
 
 const AVATAR_COLORS = [
   { id: 'bg-ink-800', label: 'Mực than' },
@@ -12,9 +26,17 @@ const AVATAR_COLORS = [
 ];
 
 export function ProfilePage() {
+  const navigate = useNavigate();
   const currentUser = useAppStore((s) => s.currentUser);
   const updateCurrentUser = useAppStore((s) => s.updateCurrentUser);
+  const switchWorkspace = useAppStore((s) => s.switchWorkspace);
+  const leaveOrganizationWorkspace = useAppStore((s) => s.leaveOrganizationWorkspace);
+  const setCreateOrgModalOpen = useAppStore((s) => s.setCreateOrgModalOpen);
+  const setJoinWorkspaceModalOpen = useAppStore((s) => s.setJoinWorkspaceModalOpen);
+  const resetDemoData = useAppStore((s) => s.resetDemoData);
   const pushToast = useAppStore((s) => s.pushToast);
+
+  const { userWorkspaces, activeWorkspaceId } = useWorkspaceScope();
 
   const [fullName, setFullName] = useState(currentUser.fullName);
   const [department, setDepartment] = useState(currentUser.department);
@@ -29,9 +51,9 @@ export function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmLeaveWsId, setConfirmLeaveWsId] = useState<string | null>(null);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const caps = getRoleCapabilities(currentUser.role);
 
   const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -106,6 +128,31 @@ export function ProfilePage() {
     }
   };
 
+  const handleOpenWorkspace = (wsId: string) => {
+    switchWorkspace(wsId);
+    navigate(buildWorkspacePath(wsId));
+  };
+
+  const handleConfirmLeave = (wsId: string) => {
+    setLeaveError(null);
+    const res = leaveOrganizationWorkspace(wsId);
+    if (!res.ok) {
+      setLeaveError(res.error ?? 'Không thể rời tổ chức.');
+      return;
+    }
+    setConfirmLeaveWsId(null);
+    const nextWsId = useAppStore.getState().activeWorkspaceId;
+    if (activeWorkspaceId === wsId) {
+      navigate(buildWorkspacePath(nextWsId));
+    }
+  };
+
+  const handleResetDemo = () => {
+    resetDemoData();
+    const nextWsId = useAppStore.getState().activeWorkspaceId;
+    navigate(buildWorkspacePath(nextWsId));
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-8 py-6 space-y-8">
       {/* Header Strip */}
@@ -125,7 +172,8 @@ export function ProfilePage() {
               {currentUser.fullName}
             </h2>
             <p className="text-xs text-ink-500 dark:text-night-400">
-              {currentUser.email} · {caps.label}
+              {currentUser.email}
+              {currentUser.isPlatformAdmin ? ' · Quản trị hệ thống' : ''}
             </p>
           </div>
         </div>
@@ -173,8 +221,139 @@ export function ProfilePage() {
         </div>
       </div>
 
+      {/* Không gian làm việc đã tham gia */}
+      <section className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-semibold text-ink-900 dark:text-paper-100">
+              Không gian làm việc đã tham gia ({userWorkspaces.length})
+            </h3>
+            <p className="text-xs text-ink-500 dark:text-night-400 mt-0.5">
+              Vai trò được gán riêng trong từng tổ chức; không gian cá nhân luôn thuộc toàn quyền của bạn.
+            </p>
+          </div>
+          {currentUser.role !== 'guest' && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setJoinWorkspaceModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-paper-300 dark:border-night-700 text-xs font-medium text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Mã mời
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOrgModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-ink-900 dark:bg-paper-100 text-paper-50 dark:text-night-950 text-xs font-medium hover:bg-ink-800 dark:hover:bg-paper-200 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tạo tổ chức
+              </button>
+            </div>
+          )}
+        </div>
+
+        {leaveError && (
+          <div className="p-3 rounded-md bg-seal-50 dark:bg-seal-950/40 border border-seal-600/40 text-xs text-seal-700 dark:text-seal-300">
+            {leaveError}
+          </div>
+        )}
+
+        <div className="bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 rounded-md divide-y divide-paper-200 dark:divide-night-800">
+          {userWorkspaces.map(({ workspace, role }) => {
+            const isPersonal = workspace.type === 'personal';
+            const isActive = workspace.id === activeWorkspaceId;
+            const roleInfo = WORKSPACE_ROLE_META[role];
+            const isConfirming = confirmLeaveWsId === workspace.id;
+
+            return (
+              <div
+                key={workspace.id}
+                className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-md flex items-center justify-center shrink-0 border ${
+                      isPersonal
+                        ? 'bg-umber-50 dark:bg-umber-950/30 border-umber-500/40 text-umber-700 dark:text-umber-300'
+                        : 'bg-paper-100 dark:bg-night-850 border-paper-300 dark:border-night-700 text-seal-700 dark:text-seal-300'
+                    }`}
+                  >
+                    {isPersonal ? <UserIcon className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-ink-900 dark:text-paper-100 truncate">
+                        {workspace.name}
+                      </p>
+                      <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] border border-paper-300 dark:border-night-700 text-ink-600 dark:text-night-300">
+                        {isPersonal ? 'Cá nhân' : 'Tổ chức'}
+                      </span>
+                      {isActive && (
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-seal-700 dark:text-seal-300 font-semibold">
+                          Đang mở
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-ink-500 dark:text-night-400 mt-0.5">
+                      Vai trò: <span className="font-medium text-ink-700 dark:text-paper-200">{roleInfo.label}</span>
+                      {isPersonal ? ' · Không thể rời khỏi không gian cá nhân' : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenWorkspace(workspace.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-paper-300 dark:border-night-700 text-xs font-medium text-ink-800 dark:text-paper-100 hover:bg-paper-200/70 dark:hover:bg-night-850 cursor-pointer"
+                  >
+                    Mở
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  {!isPersonal && !isConfirming && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLeaveError(null);
+                        setConfirmLeaveWsId(workspace.id);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-seal-600/40 text-xs font-medium text-seal-700 dark:text-seal-300 hover:bg-seal-50 dark:hover:bg-seal-950/40 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Rời tổ chức
+                    </button>
+                  )}
+
+                  {!isPersonal && isConfirming && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmLeave(workspace.id)}
+                        className="px-2.5 py-1.5 rounded-md bg-seal-600 hover:bg-seal-700 text-paper-50 text-xs font-medium cursor-pointer"
+                      >
+                        Xác nhận rời
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmLeaveWsId(null)}
+                        className="px-2 py-1.5 rounded-md text-xs text-ink-500 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Two stacked/side forms */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pt-2 border-t border-paper-300 dark:border-night-800">
         <form onSubmit={handleSaveProfile} className="md:col-span-7 space-y-4">
           <h3 className="font-display text-base font-semibold text-ink-900 dark:text-paper-100">
             Thông tin cá nhân
@@ -312,6 +491,53 @@ export function ProfilePage() {
           </button>
         </form>
       </div>
+
+      {/* Khôi phục dữ liệu mẫu & Giới thiệu hệ thống */}
+      <section className="pt-6 border-t border-paper-300 dark:border-night-800 space-y-4">
+        <div className="p-4 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-ink-900 dark:text-paper-100">
+              Dữ liệu trình diễn lưu cục bộ
+            </h3>
+            <p className="text-xs text-ink-500 dark:text-night-400 mt-0.5">
+              Xóa mọi tài khoản, tổ chức và tài liệu đã thêm trên trình duyệt để trở về bộ dữ liệu mẫu ban đầu.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetDemo}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-seal-600/50 text-xs font-medium text-seal-700 dark:text-seal-300 hover:bg-seal-50 dark:hover:bg-seal-950/40 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Khôi phục dữ liệu mẫu
+          </button>
+        </div>
+
+        <div className="p-5 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-paper-200 dark:border-night-800">
+            <h3 className="font-display text-base font-semibold text-ink-900 dark:text-paper-100">
+              Giới thiệu hệ thống
+            </h3>
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] px-2 py-0.5 rounded-[2px] border border-seal-600/50 text-seal-700 dark:text-seal-300">
+              AI·KH · 2026
+            </span>
+          </div>
+          <dl className="grid grid-cols-1 sm:grid-cols-12 gap-y-2.5 gap-x-4 text-xs">
+            <dt className="sm:col-span-3 font-medium text-ink-500 dark:text-night-400">
+              Tên sản phẩm
+            </dt>
+            <dd className="sm:col-span-9 font-semibold text-ink-900 dark:text-paper-100">
+              AI Knowledge Hub — Hệ thống quản lý tri thức thông minh
+            </dd>
+            <dt className="sm:col-span-3 font-medium text-ink-500 dark:text-night-400">
+              Tên đề tài
+            </dt>
+            <dd className="sm:col-span-9 text-ink-800 dark:text-paper-200 leading-relaxed">
+              Xây dựng website quản lý, tra cứu và khai thác tài liệu thông minh ứng dụng trí tuệ nhân tạo
+            </dd>
+          </dl>
+        </div>
+      </section>
     </div>
   );
 }

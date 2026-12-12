@@ -9,27 +9,55 @@ import type {
   SavedSearch,
   SystemSettings,
   User,
+  Workspace,
+  WorkspaceInvitation,
+  WorkspaceMember,
+  WorkspaceRole,
 } from '../types/entities';
+import {
+  ORG_MAX_DOCUMENTS,
+  ORG_STORAGE_QUOTA_MB,
+  PERSONAL_MAX_DOCUMENTS,
+  PERSONAL_STORAGE_QUOTA_MB,
+} from '../utils/workspaceScope';
+
+export const DEMO_ORG_WORKSPACE_ID = 'ws-org-dcl';
+export const RESEARCH_ORG_WORKSPACE_ID = 'ws-org-research';
+
+export function getPersonalWorkspaceId(userId: string): string {
+  return `ws-personal-${userId}`;
+}
+
+export function getPersonalDefaultRepoId(userId: string): string {
+  return `repo-personal-${userId}`;
+}
+
+export function getPersonalDefaultFolderId(userId: string): string {
+  return `folder-personal-${userId}`;
+}
 
 export const MOCK_ORGANIZATIONS: Organization[] = [
   {
     id: 'org-1',
-    name: 'Trường Đại học Công nghệ & Tri thức TP.HCM',
-    code: 'DHCN-TT',
-    domain: 'utech.edu.vn',
+    name: 'Trường Đại học Cửu Long',
+    code: 'DHCL',
+    domain: 'dcl.edu.vn',
     plan: 'Enterprise',
-    storageQuotaMb: 20480, // 20 GB
+    storageQuotaMb: ORG_STORAGE_QUOTA_MB,
     memberCount: 148,
     createdAt: '2025-01-15T08:00:00Z',
   },
 ];
 
-export const MOCK_USERS: User[] = [
+const RAW_MOCK_USERS: User[] = [
   {
     id: 'u-1',
     fullName: 'Nguyễn Chí Vinh',
     email: 'vinh.nc@utech.edu.vn',
     role: 'system_admin',
+    isPlatformAdmin: true,
+    defaultWorkspaceId: getPersonalWorkspaceId('u-1'),
+    activeWorkspaceId: DEMO_ORG_WORKSPACE_ID,
     organizationId: 'org-1',
     department: 'Trung tâm Chuyển đổi số & CNTT',
     position: 'Giám đốc hệ thống tri thức',
@@ -145,69 +173,273 @@ export const MOCK_USERS: User[] = [
     createdAt: '2025-05-10T11:30:00Z',
     lastActiveAt: '2026-10-12T10:15:00Z',
   },
+  {
+    id: 'u-9',
+    fullName: 'ThS. Ngô Minh Tuấn',
+    email: 'tuan.nm@utech.edu.vn',
+    role: 'viewer',
+    organizationId: 'org-1',
+    department: 'Khoa Kinh tế Số',
+    position: 'Giảng viên mới',
+    phone: '0932 419 605',
+    avatarInitials: 'NT',
+    avatarColor: 'bg-slateink-700',
+    status: 'pending',
+    createdAt: '2026-11-28T09:15:00Z',
+    lastActiveAt: '2026-11-28T09:15:00Z',
+  },
+  {
+    id: 'u-10',
+    fullName: 'Trương Mỹ Linh',
+    email: 'linh.tm@utech.edu.vn',
+    role: 'editor',
+    organizationId: 'org-1',
+    department: 'Phòng Khảo thí & ĐBCL',
+    position: 'Chuyên viên lưu trữ',
+    phone: '0971 804 332',
+    avatarInitials: 'TL',
+    avatarColor: 'bg-umber-600',
+    status: 'pending',
+    createdAt: '2026-11-28T16:40:00Z',
+    lastActiveAt: '2026-11-28T16:40:00Z',
+  },
 ];
+
+export const MOCK_USERS: User[] = RAW_MOCK_USERS.map((u) => ({
+  ...u,
+  defaultWorkspaceId: u.defaultWorkspaceId ?? getPersonalWorkspaceId(u.id),
+  activeWorkspaceId: u.activeWorkspaceId ?? DEMO_ORG_WORKSPACE_ID,
+}));
+
+export const MOCK_WORKSPACES: Workspace[] = [
+  {
+    id: DEMO_ORG_WORKSPACE_ID,
+    name: 'Trường Đại học Cửu Long',
+    type: 'organization',
+    orgCategory: 'school',
+    ownerId: 'u-1',
+    code: 'DHCL',
+    accentColor: 'seal',
+    logoInitials: 'CL',
+    createdAt: '2025-01-15T08:00:00Z',
+    storageQuotaMb: ORG_STORAGE_QUOTA_MB,
+    maxDocuments: ORG_MAX_DOCUMENTS,
+    plan: 'to_chuc',
+    defaultRepoVisibility: 'ca_kgl',
+    description:
+      'Không gian tri thức dùng chung cho văn bản Đào tạo, Nhân sự, Khoa học công nghệ và Hành chính của Trường Đại học Cửu Long.',
+  },
+  {
+    id: RESEARCH_ORG_WORKSPACE_ID,
+    name: 'Viện Nghiên cứu Chuyển đổi số',
+    type: 'organization',
+    orgCategory: 'research',
+    ownerId: 'u-4',
+    code: 'VNCDS',
+    accentColor: 'slateink',
+    logoInitials: 'NC',
+    createdAt: '2025-06-01T08:00:00Z',
+    storageQuotaMb: ORG_STORAGE_QUOTA_MB,
+    maxDocuments: ORG_MAX_DOCUMENTS,
+    plan: 'to_chuc',
+    defaultRepoVisibility: 'ca_kgl',
+    description:
+      'Không gian hợp tác nghiên cứu đề tài chuyển đổi số, trí tuệ nhân tạo ứng dụng và công bố khoa học.',
+  },
+  ...MOCK_USERS.map<Workspace>((u) => ({
+    id: getPersonalWorkspaceId(u.id),
+    name: `Không gian của ${u.fullName}`,
+    type: 'personal',
+    ownerId: u.id,
+    code: `CN-${u.avatarInitials}`,
+    accentColor: 'amber',
+    logoInitials: u.avatarInitials,
+    createdAt: u.createdAt,
+    storageQuotaMb: PERSONAL_STORAGE_QUOTA_MB,
+    maxDocuments: PERSONAL_MAX_DOCUMENTS,
+    plan: 'mien_phi',
+    defaultRepoVisibility: 'rieng_tu',
+    description: 'Không gian làm việc cá nhân riêng tư, chỉ bạn có toàn quyền quản lý và hỏi đáp AI.',
+  })),
+];
+
+function mapInitialOrgRole(user: User): WorkspaceRole {
+  if (user.id === 'u-1') return 'owner';
+  if (user.role === 'org_admin') return 'admin';
+  if (user.role === 'editor') return 'editor';
+  return 'member';
+}
+
+export const MOCK_WORKSPACE_MEMBERS: WorkspaceMember[] = [
+  // Thành viên trong tổ chức demo Trường Đại học Cửu Long
+  ...MOCK_USERS.map<WorkspaceMember>((u) => ({
+    id: `wm-org-${u.id}`,
+    workspaceId: DEMO_ORG_WORKSPACE_ID,
+    userId: u.id,
+    role: mapInitialOrgRole(u),
+    joinedAt: u.createdAt,
+    status: u.status === 'locked' ? 'locked' : u.status === 'pending' ? 'pending' : 'active',
+  })),
+  // Thành viên sáng lập Viện Nghiên cứu Chuyển đổi số
+  {
+    id: 'wm-research-u-4',
+    workspaceId: RESEARCH_ORG_WORKSPACE_ID,
+    userId: 'u-4',
+    role: 'owner',
+    joinedAt: '2025-06-01T08:00:00Z',
+    status: 'active',
+  },
+  // Mỗi tài khoản là Chủ sở hữu duy nhất của Không gian cá nhân mình
+  ...MOCK_USERS.map<WorkspaceMember>((u) => ({
+    id: `wm-personal-${u.id}`,
+    workspaceId: getPersonalWorkspaceId(u.id),
+    userId: u.id,
+    role: 'owner',
+    joinedAt: u.createdAt,
+    status: 'active',
+  })),
+];
+
+export const MOCK_WORKSPACE_INVITATIONS: WorkspaceInvitation[] = [
+  {
+    id: 'inv-seed-research-u1',
+    workspaceId: RESEARCH_ORG_WORKSPACE_ID,
+    workspaceName: 'Viện Nghiên cứu Chuyển đổi số',
+    email: 'vinh.nc@utech.edu.vn',
+    role: 'admin',
+    token: 'VNCDS-DEMO-2026',
+    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    status: 'pending',
+    invitedById: 'u-4',
+    invitedByName: 'TS. Phạm Quang Huy',
+    createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'inv-seed-research-u5',
+    workspaceId: RESEARCH_ORG_WORKSPACE_ID,
+    workspaceName: 'Viện Nghiên cứu Chuyển đổi số',
+    email: 'tram.vnb@utech.edu.vn',
+    role: 'member',
+    token: 'VNCDS-MEM-2026',
+    expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    status: 'pending',
+    invitedById: 'u-4',
+    invitedByName: 'TS. Phạm Quang Huy',
+    createdAt: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+  },
+];
+
+const PERSONAL_REPOSITORIES: Repository[] = MOCK_USERS.map((u) => ({
+  id: getPersonalDefaultRepoId(u.id),
+  workspaceId: getPersonalWorkspaceId(u.id),
+  organizationId: getPersonalWorkspaceId(u.id),
+  name: 'Tài liệu của tôi',
+  code: 'KHO-CN',
+  description: 'Kho tài liệu riêng tư mặc định trong không gian cá nhân của bạn.',
+  createdById: u.id,
+  ownerId: u.id,
+  ownerName: u.fullName,
+  color: 'amber',
+  documentCount: u.id === 'u-1' ? 2 : u.id === 'u-5' ? 1 : 0,
+  storageSizeMb: u.id === 'u-1' ? 1.4 : u.id === 'u-5' ? 0.6 : 0,
+  visibility: 'private',
+  visibilityMode: 'rieng_tu',
+  createdAt: u.createdAt,
+  updatedAt: u.lastActiveAt,
+}));
 
 export const MOCK_REPOSITORIES: Repository[] = [
   {
     id: 'repo-daotao',
+    workspaceId: DEMO_ORG_WORKSPACE_ID,
     organizationId: 'org-1',
     name: 'Đào tạo',
     code: 'KHO-DT',
     description: 'Quy chế đào tạo trình độ đại học, chuẩn đầu ra, tuyển sinh, chương trình đào tạo và công nhận tốt nghiệp.',
+    createdById: 'u-2',
     ownerId: 'u-2',
     ownerName: 'PGS.TS. Trần Minh Khoa',
     color: 'indigo',
     documentCount: 11,
     storageSizeMb: 42.6,
     visibility: 'organization',
+    visibilityMode: 'ca_kgl',
     createdAt: '2025-01-16T08:00:00Z',
     updatedAt: '2026-11-28T14:20:00Z',
   },
   {
     id: 'repo-nhansu',
+    workspaceId: DEMO_ORG_WORKSPACE_ID,
     organizationId: 'org-1',
     name: 'Nhân sự',
     code: 'KHO-NS',
     description: 'Quy định nhân sự, nâng bậc lương, đánh giá viên chức, chế độ nghỉ phép, thi đua khen thưởng và mẫu hợp đồng.',
+    createdById: 'u-3',
     ownerId: 'u-3',
     ownerName: 'Lê Thị Thu Hà',
     color: 'emerald',
     documentCount: 8,
     storageSizeMb: 28.4,
     visibility: 'restricted',
+    visibilityMode: 'chia_se_chon_loc',
     createdAt: '2025-01-18T09:00:00Z',
     updatedAt: '2026-11-27T16:45:00Z',
   },
   {
     id: 'repo-khcn',
+    workspaceId: DEMO_ORG_WORKSPACE_ID,
     organizationId: 'org-1',
     name: 'Khoa học công nghệ',
     code: 'KHO-KHCN',
     description: 'Quy định quản lý đề tài NCKH, thưởng công bố quốc tế ISI/Scopus, sở hữu trí tuệ và báo cáo tổng kết khoa học.',
+    createdById: 'u-4',
     ownerId: 'u-4',
     ownerName: 'TS. Phạm Quang Huy',
     color: 'sky',
     documentCount: 7,
     storageSizeMb: 35.9,
     visibility: 'organization',
+    visibilityMode: 'ca_kgl',
     createdAt: '2025-01-20T10:00:00Z',
     updatedAt: '2026-11-26T11:10:00Z',
   },
   {
     id: 'repo-hanhchinh',
+    workspaceId: DEMO_ORG_WORKSPACE_ID,
     organizationId: 'org-1',
     name: 'Hành chính',
     code: 'KHO-HC',
     description: 'Quyết định ban hành, thông báo điều hành, công văn chỉ đạo, kế hoạch chuyển đổi số và văn bản pháp quy chung.',
+    createdById: 'u-6',
     ownerId: 'u-6',
     ownerName: 'Đặng Hoàng Nam',
     color: 'slate',
     documentCount: 8,
     storageSizeMb: 31.2,
     visibility: 'organization',
+    visibilityMode: 'ca_kgl',
     createdAt: '2025-01-22T08:30:00Z',
     updatedAt: '2026-11-28T09:15:00Z',
   },
+  {
+    id: 'repo-research-chung',
+    workspaceId: RESEARCH_ORG_WORKSPACE_ID,
+    organizationId: RESEARCH_ORG_WORKSPACE_ID,
+    name: 'Kho đề tài Chuyển đổi số',
+    code: 'KHO-CDS',
+    description: 'Tài liệu nghiên cứu, báo cáo chuyên đề và đề xuất đề tài của Viện Nghiên cứu Chuyển đổi số.',
+    createdById: 'u-4',
+    ownerId: 'u-4',
+    ownerName: 'TS. Phạm Quang Huy',
+    color: 'slate',
+    documentCount: 0,
+    storageSizeMb: 0,
+    visibility: 'organization',
+    visibilityMode: 'ca_kgl',
+    createdAt: '2025-06-01T08:00:00Z',
+    updatedAt: '2026-11-28T09:00:00Z',
+  },
+  ...PERSONAL_REPOSITORIES,
 ];
 
 export const MOCK_FOLDERS: Folder[] = [
@@ -231,9 +463,34 @@ export const MOCK_FOLDERS: Folder[] = [
   { id: 'f-hc-quyetdinh', repositoryId: 'repo-hanhchinh', parentId: null, name: 'Quyết định', createdBy: 'u-6', createdAt: '2025-01-22' },
   { id: 'f-hc-thongbao', repositoryId: 'repo-hanhchinh', parentId: null, name: 'Thông báo', createdBy: 'u-6', createdAt: '2025-01-22' },
   { id: 'f-hc-congvan', repositoryId: 'repo-hanhchinh', parentId: null, name: 'Công văn & Chuyển đổi số', createdBy: 'u-6', createdAt: '2025-01-23' },
-];
+]
+  .map<Folder>((f) => ({ ...f, workspaceId: DEMO_ORG_WORKSPACE_ID }))
+  .concat([
+    {
+      id: 'f-research-chung',
+      workspaceId: RESEARCH_ORG_WORKSPACE_ID,
+      repositoryId: 'repo-research-chung',
+      parentId: null,
+      name: 'Báo cáo & Chuyên đề',
+      description: 'Thư mục tài liệu chung của Viện Nghiên cứu Chuyển đổi số',
+      createdBy: 'u-4',
+      createdAt: '2025-06-01',
+    },
+  ])
+  .concat(
+    MOCK_USERS.map<Folder>((u) => ({
+      id: getPersonalDefaultFolderId(u.id),
+      workspaceId: getPersonalWorkspaceId(u.id),
+      repositoryId: getPersonalDefaultRepoId(u.id),
+      parentId: null,
+      name: 'Tài liệu chung',
+      description: 'Thư mục mặc định trong kho tài liệu riêng của bạn',
+      createdBy: u.id,
+      createdAt: u.createdAt.slice(0, 10),
+    }))
+  );
 
-export const MOCK_PERMISSIONS: Permission[] = [
+export const MOCK_PERMISSIONS: Permission[] = ([
   {
     id: 'perm-1',
     targetType: 'repository',
@@ -332,9 +589,9 @@ export const MOCK_PERMISSIONS: Permission[] = [
     canShare: true,
     updatedAt: '2026-11-15',
   },
-];
+] as Permission[]).map((p) => ({ ...p, workspaceId: DEMO_ORG_WORKSPACE_ID }));
 
-export const MOCK_ACTIVITY_LOGS: ActivityLog[] = [
+export const MOCK_ACTIVITY_LOGS: ActivityLog[] = ([
   {
     id: 'log-1',
     userId: 'u-2',
@@ -415,46 +672,213 @@ export const MOCK_ACTIVITY_LOGS: ActivityLog[] = [
     timestamp: '2026-11-27 11:05',
     ipAddress: '10.14.10.5',
   },
-];
+] as ActivityLog[]).map((l) => ({ ...l, workspaceId: DEMO_ORG_WORKSPACE_ID }));
 
-export const MOCK_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: 'Xử lý AI hoàn tất',
-    message: 'Văn bản "Kế hoạch chuyển đổi số giai đoạn 2025–2030" đã tạo xong 18 đoạn chỉ mục tìm kiếm.',
-    type: 'success',
-    read: false,
-    createdAt: '12 phút trước',
-    link: '/processing',
-  },
-  {
-    id: 'notif-2',
-    title: 'Tài liệu xử lý lỗi cần kiểm tra',
-    message: '"Biên bản họp Hội đồng tuyển sinh đợt 2 (Scan).pdf" bị lỗi đọc OCR ở trang 7.',
-    type: 'error',
-    read: false,
-    createdAt: '48 phút trước',
-    link: '/processing',
-  },
-  {
-    id: 'notif-3',
-    title: 'Cập nhật phiên bản mới',
-    message: 'Lê Thị Thu Hà vừa cập nhật Quy chế nâng bậc lương lên phiên bản v3.0.',
-    type: 'info',
-    read: false,
-    createdAt: '2 giờ trước',
-    link: '/repositories/repo-nhansu',
-  },
-  {
-    id: 'notif-4',
-    title: 'Gợi ý phân loại tự động',
-    message: 'AI đề xuất gắn thêm 4 nhãn chủ đề cho tài liệu mới trong kho Hành chính.',
-    type: 'warning',
-    read: true,
-    createdAt: 'Hôm qua',
-    link: '/analysis',
-  },
-];
+function minutesAgoIso(minutes: number): string {
+  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+}
+
+function yesterdayAtIso(hour: number, minute: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+}
+
+function daysAgoAtIso(days: number, hour: number, minute: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+}
+
+export function buildSeedNotifications(): NotificationItem[] {
+  return [
+    // === Chủ sở hữu / Quản trị hệ thống (u-1) ===
+    {
+      id: 'notif-u1-1',
+      loai: 'xu_ly_xong',
+      tieuDe: 'Xử lý AI hoàn tất',
+      moTa: 'Kế hoạch chuyển đổi số giai đoạn 2025–2030 (QĐ-102/KH-CDS) đã lập chỉ mục xong 18 đoạn tra cứu.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-hc-01', secondaryId: 'repo-hanhchinh' },
+      nguoiNhanId: 'u-1',
+      daDoc: false,
+      thoiGian: minutesAgoIso(8),
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-invite',
+      loai: 'loi_moi',
+      tieuDe: 'Lời mời tham gia Viện Nghiên cứu Chuyển đổi số',
+      moTa: 'TS. Phạm Quang Huy mời bạn tham gia tổ chức với vai trò Quản trị.',
+      kgId: RESEARCH_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'invitation', id: 'inv-seed-research-u1' },
+      nguoiNhanId: 'u-1',
+      daDoc: false,
+      thoiGian: minutesAgoIso(25),
+      trangThaiHanhDong: 'cho',
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-err',
+      loai: 'xu_ly_loi',
+      tieuDe: 'Tài liệu xử lý lỗi cần kiểm tra',
+      moTa: 'Biên bản họp Hội đồng tuyển sinh đợt 2 (Scan).pdf gặp lỗi nhận diện OCR ở trang 7.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-dt-09', secondaryId: 'repo-daotao' },
+      nguoiNhanId: 'u-1',
+      daDoc: false,
+      thoiGian: minutesAgoIso(48),
+      trangThaiHanhDong: 'cho',
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-ver',
+      loai: 'cap_nhat_phien_ban',
+      tieuDe: 'Cập nhật phiên bản mới v3.0',
+      moTa: 'Lê Thị Thu Hà vừa cập nhật Quy chế nâng bậc lương thường xuyên và trước thời hạn.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-ns-01', secondaryId: 'repo-nhansu' },
+      nguoiNhanId: 'u-1',
+      daDoc: false,
+      thoiGian: minutesAgoIso(125),
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-personal',
+      loai: 'xu_ly_xong',
+      tieuDe: 'Tài liệu kho riêng đã sẵn sàng',
+      moTa: 'Đề cương khóa luận tốt nghiệp AI Knowledge Hub đã trích xuất xong và sẵn sàng hỏi đáp.',
+      kgId: getPersonalWorkspaceId('u-1'),
+      doiTuong: { type: 'document', id: 'doc-personal-u1-01', secondaryId: getPersonalDefaultRepoId('u-1') },
+      nguoiNhanId: 'u-1',
+      daDoc: false,
+      thoiGian: yesterdayAtIso(16, 40),
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-classify',
+      loai: 'goi_y_phan_loai',
+      tieuDe: 'Gợi ý phân loại chủ đề tự động',
+      moTa: 'AI đề xuất gắn thêm 3 nhãn chủ đề cho Quy chế đào tạo trình độ đại học (độ tin cậy 94%).',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-dt-01', secondaryId: 'repo-daotao' },
+      nguoiNhanId: 'u-1',
+      daDoc: true,
+      thoiGian: yesterdayAtIso(14, 20),
+      isSample: true,
+    },
+    {
+      id: 'notif-u1-pending-user',
+      loai: 'he_thong',
+      tieuDe: 'Tài khoản mới chờ phê duyệt',
+      moTa: 'ThS. Ngô Minh Tuấn (Khoa Kinh tế Số) đăng ký tài khoản và đang chờ kích hoạt.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'user', id: 'u-9' },
+      nguoiNhanId: 'u-1',
+      daDoc: true,
+      thoiGian: daysAgoAtIso(3, 9, 15),
+      trangThaiHanhDong: 'cho',
+      adminOnly: true,
+      isSample: true,
+    },
+
+    // === Quản trị tổ chức (u-2) ===
+    {
+      id: 'notif-u2-1',
+      loai: 'xu_ly_loi',
+      tieuDe: 'Tài liệu kho Đào tạo lỗi OCR',
+      moTa: 'Biên bản họp Hội đồng tuyển sinh đợt 2 (Scan).pdf cần thử lại bước nhận diện chữ.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-dt-09', secondaryId: 'repo-daotao' },
+      nguoiNhanId: 'u-2',
+      daDoc: false,
+      thoiGian: minutesAgoIso(35),
+      trangThaiHanhDong: 'cho',
+      isSample: true,
+    },
+    {
+      id: 'notif-u2-2',
+      loai: 'goi_y_phan_loai',
+      tieuDe: 'AI gợi ý nhãn cho tài liệu Đào tạo',
+      moTa: 'Quy chế đào tạo trình độ đại học có 2 nhãn chủ đề mới chờ xác nhận.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-dt-01', secondaryId: 'repo-daotao' },
+      nguoiNhanId: 'u-2',
+      daDoc: false,
+      thoiGian: yesterdayAtIso(11, 10),
+      isSample: true,
+    },
+
+    // === Biên tập viên (u-3) ===
+    {
+      id: 'notif-u3-1',
+      loai: 'xu_ly_xong',
+      tieuDe: 'Cập nhật chỉ mục hoàn tất',
+      moTa: 'Quy chế nâng bậc lương v3.0 đã tái lập chỉ mục xong và sẵn sàng tra cứu.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-ns-01', secondaryId: 'repo-nhansu' },
+      nguoiNhanId: 'u-3',
+      daDoc: false,
+      thoiGian: minutesAgoIso(18),
+      isSample: true,
+    },
+    {
+      id: 'notif-u3-2',
+      loai: 'goi_y_phan_loai',
+      tieuDe: 'Gợi ý phân loại chủ đề',
+      moTa: 'AI đề xuất gán nhãn "Nhân sự – Lương thưởng" cho tài liệu mới tải lên.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-ns-01', secondaryId: 'repo-nhansu' },
+      nguoiNhanId: 'u-3',
+      daDoc: true,
+      thoiGian: yesterdayAtIso(15, 30),
+      isSample: true,
+    },
+
+    // === Thành viên thường (u-5) — KHÔNG có thông báo lỗi xử lý hay quản trị ===
+    {
+      id: 'notif-u5-1',
+      loai: 'cap_nhat_phien_ban',
+      tieuDe: 'Văn bản Đào tạo vừa cập nhật',
+      moTa: 'Quy chế đào tạo trình độ đại học và điều kiện công nhận kết quả học tập đã lên phiên bản v2.1.',
+      kgId: DEMO_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'document', id: 'doc-dt-01', secondaryId: 'repo-daotao' },
+      nguoiNhanId: 'u-5',
+      daDoc: false,
+      thoiGian: minutesAgoIso(22),
+      isSample: true,
+    },
+    {
+      id: 'notif-u5-invite',
+      loai: 'loi_moi',
+      tieuDe: 'Lời mời tham gia Viện Nghiên cứu Chuyển đổi số',
+      moTa: 'TS. Phạm Quang Huy mời bạn tham gia tổ chức với vai trò Thành viên.',
+      kgId: RESEARCH_ORG_WORKSPACE_ID,
+      doiTuong: { type: 'invitation', id: 'inv-seed-research-u5' },
+      nguoiNhanId: 'u-5',
+      daDoc: false,
+      thoiGian: minutesAgoIso(40),
+      trangThaiHanhDong: 'cho',
+      isSample: true,
+    },
+    {
+      id: 'notif-u5-personal',
+      loai: 'xu_ly_xong',
+      tieuDe: 'Tài liệu giảng dạy cá nhân đã sẵn sàng',
+      moTa: 'Đề cương bài giảng Học máy ứng dụng đã lập chỉ mục xong trong kho riêng của bạn.',
+      kgId: getPersonalWorkspaceId('u-5'),
+      doiTuong: { type: 'document', id: 'doc-personal-u5-01', secondaryId: getPersonalDefaultRepoId('u-5') },
+      nguoiNhanId: 'u-5',
+      daDoc: true,
+      thoiGian: yesterdayAtIso(18, 5),
+      isSample: true,
+    },
+  ];
+}
+
+export const MOCK_NOTIFICATIONS: NotificationItem[] = buildSeedNotifications();
 
 export const MOCK_SAVED_SEARCHES: SavedSearch[] = [
   {

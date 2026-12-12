@@ -1,15 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, EyeOff, Lock, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { explainDocumentAccess, getRoleCapabilities } from '../../utils/knowledgeEngine';
-import type { UserRole } from '../../types/entities';
-
-const DEMO_ROLES: Array<{ role: UserRole; label: string }> = [
-  { role: 'system_admin', label: 'Quản trị hệ thống' },
-  { role: 'org_admin', label: 'Quản trị tổ chức' },
-  { role: 'editor', label: 'Biên tập viên' },
-  { role: 'viewer', label: 'Người xem' },
-];
+import { useWorkspaceScope } from '../../hooks/useWorkspaceScope';
+import { explainDocumentAccess } from '../../utils/knowledgeEngine';
 
 export function AccessTransparencyModal() {
   const docId = useAppStore((s) => s.accessModalDocId);
@@ -18,13 +11,11 @@ export function AccessTransparencyModal() {
   const repositories = useAppStore((s) => s.repositories);
   const permissions = useAppStore((s) => s.permissions);
   const currentUser = useAppStore((s) => s.currentUser);
-  const switchRole = useAppStore((s) => s.switchRole);
-  const pushToast = useAppStore((s) => s.pushToast);
+  const { activeWorkspace, roleMeta } = useWorkspaceScope();
 
   const doc = documents.find((d) => d.id === docId);
   const repo = repositories.find((r) => r.id === doc?.repositoryId);
   const explanation = doc ? explainDocumentAccess(doc, repo, currentUser, permissions) : null;
-  const caps = getRoleCapabilities(currentUser.role);
 
   return (
     <AnimatePresence>
@@ -88,45 +79,25 @@ export function AccessTransparencyModal() {
 
               <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-paper-200 dark:border-night-800">
                 <div>
-                  <dt className="text-ink-500 dark:text-night-400">Mức bảo mật</dt>
+                  <dt className="text-ink-500 dark:text-night-400">Không gian làm việc</dt>
+                  <dd className="mt-0.5 font-medium text-ink-900 dark:text-paper-100 truncate">
+                    {activeWorkspace?.name ?? 'Không xác định'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-ink-500 dark:text-night-400">Vai trò trong không gian</dt>
+                  <dd className="mt-0.5 font-medium text-ink-900 dark:text-paper-100 truncate">
+                    {currentUser.fullName} · {roleMeta.label}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-ink-500 dark:text-night-400">Mức bảo mật tài liệu</dt>
                   <dd className="mt-0.5 font-medium text-ink-900 dark:text-paper-100 flex items-center gap-1">
                     <Lock className="w-3 h-3 text-umber-600" />
                     {explanation.accessBadgeLabel}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-ink-500 dark:text-night-400">Tài khoản</dt>
-                  <dd className="mt-0.5 font-medium text-ink-900 dark:text-paper-100 truncate">
-                    {currentUser.fullName} · {caps.shortLabel}
-                  </dd>
-                </div>
               </dl>
-
-              <div className="pt-3 border-t border-paper-200 dark:border-night-800 space-y-2">
-                <p className="text-ink-500 dark:text-night-400">Thử vai trò khác:</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {DEMO_ROLES.map((item) => {
-                    const active = currentUser.role === item.role;
-                    return (
-                      <button
-                        key={item.role}
-                        type="button"
-                        onClick={() => {
-                          switchRole(item.role);
-                          pushToast({ variant: 'info', title: `Đã chuyển vai trò: ${item.label}` });
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-ink-900 dark:bg-paper-100 text-paper-50 dark:text-ink-900 font-medium'
-                            : 'border border-paper-300 dark:border-night-700 text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
           </motion.div>
         </div>

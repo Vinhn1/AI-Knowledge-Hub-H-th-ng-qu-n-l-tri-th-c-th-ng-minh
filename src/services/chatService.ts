@@ -30,7 +30,7 @@ export interface ChatAnswerPayload {
 
 /**
  * Service giả lập API Hỏi đáp RAG FastAPI: /api/v1/chat/ask
- * Tuân thủ nguyên tắc Ấn Thư:
+ * Tuân thủ nguyên tắc AI Knowledge Hub:
  * - Mọi câu trả lời đều có Thước đo độ tin cậy (Đầy đủ / Một phần / Không đủ căn cứ).
  * - Từ chối trả lời khi không đủ căn cứ, nêu lý do và gợi ý văn bản nên bổ sung.
  * - Gắn trạng thái hiệu lực pháp quy & văn bản thay thế lên từng nguồn trích dẫn.
@@ -55,6 +55,31 @@ export const chatService = {
     const scopedDocIds = new Set(scopedDocs.map((d) => d.id));
     const scopedChunks = chunks.filter((c) => scopedDocIds.has(c.documentId));
     const repoMap = new Map(repositories.map((r) => [r.id, r]));
+
+    // 0. Câu hỏi chào hỏi / tự giới thiệu hệ thống
+    const isIntroQuestion =
+      normQ === 'xin chao' ||
+      normQ === 'chao ban' ||
+      normQ.includes('ban la ai') ||
+      normQ.includes('gioi thieu ve he thong') ||
+      normQ.includes('gioi thieu ban than');
+
+    if (isIntroQuestion) {
+      return {
+        notFound: false,
+        groundingLevel: 'full',
+        groundingScore: 100,
+        answer:
+          'Tôi là trợ lý AI của **AI Knowledge Hub** (*Hệ thống quản lý tri thức thông minh* — đề tài *Xây dựng website quản lý, tra cứu và khai thác tài liệu thông minh ứng dụng trí tuệ nhân tạo*).\n\nTôi hỗ trợ tra cứu, tổng hợp và đối chiếu văn bản lưu trữ trong phạm vi quyền truy cập của bạn, đồng thời luôn gắn trích dẫn tới đúng số trang tài liệu gốc.',
+        sources: [],
+        followUpQuestions: [
+          'Quy định về điều kiện xét tốt nghiệp trình độ đại học như thế nào?',
+          'Điều kiện xét nâng bậc lương trước thời hạn đối với viên chức là gì?',
+          'Kế hoạch chuyển đổi số giai đoạn 2025–2030 gồm những mục tiêu gì?',
+        ],
+        responseTimeMs: Math.round(performance.now() - start) + 180,
+      };
+    }
 
     // 1. Kịch bản kiểm chứng KHÔNG ĐỦ CĂN CỨ (câu hỏi ngoài phạm vi kho tri thức)
     const explicitOutOfScope =
@@ -89,7 +114,7 @@ export const chatService = {
         groundingScore: 14,
         refusalReason,
         recommendedUploads,
-        answer: `**Không đủ căn cứ trong các tài liệu hiện có để trả lời câu hỏi này.**\n\nẤn Thư chỉ tổng hợp thông tin có thể kiểm chứng trực tiếp tới từng trang văn bản gốc. Vì kho tài liệu hiện chưa có điều khoản đề cập đến *"${question}"*, hệ thống chủ động từ chối trả lời để tránh suy diễn sai lệch quy định.`,
+        answer: `**Không đủ căn cứ trong các tài liệu hiện có để trả lời câu hỏi này.**\n\nTôi là trợ lý AI của **AI Knowledge Hub** — hệ thống chỉ tổng hợp thông tin có thể kiểm chứng trực tiếp tới từng trang văn bản gốc. Vì kho tài liệu hiện chưa có điều khoản đề cập đến *"${question}"*, hệ thống chủ động từ chối trả lời để tránh suy diễn sai lệch quy định.`,
         sources: [],
         suggestions: [
           'Quy định về điều kiện xét tốt nghiệp như thế nào?',
@@ -347,7 +372,7 @@ ${hasSrc2 ? `Ngoài ra, bài báo quốc tế **Q1 tiêu chuẩn** được thư
 
     return {
       answer: `Hệ thống tìm thấy **${sources.length} văn bản tiêu biểu** đề cập trực tiếp đến công tác **Chuyển đổi số** trong tổ chức:\n\n${listLines}\n\n**Các mốc mục tiêu đáng chú ý:**
-- Đến cuối năm **2027**, đạt **100% văn bản quy định được số hóa/OCR** trên nền tảng Ấn Thư và vận hành văn phòng không giấy [1].
+- Đến cuối năm **2027**, đạt **100% văn bản quy định được số hóa/OCR** trên nền tảng AI Knowledge Hub và vận hành văn phòng không giấy [1].
 - Áp dụng **chữ ký số tập trung** cho văn bản nội bộ từ 01/01/2027 và chuẩn quét tài liệu **300 DPI** để đạt độ chính xác OCR > 95% ${sources.length >= 2 ? '[2]' : '[1]'}.`,
       followUpQuestions: [
         'Lộ trình áp dụng chữ ký số tập trung bắt đầu từ thời điểm nào?',

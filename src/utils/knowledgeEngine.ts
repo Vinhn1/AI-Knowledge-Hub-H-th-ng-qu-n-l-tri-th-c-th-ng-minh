@@ -21,6 +21,7 @@ import type {
   User,
   UserRole,
 } from '../types/entities';
+import { getRoleConfig } from '../config/roleConfig';
 
 /**
  * Chuẩn hóa tiếng Việt không dấu để hỗ trợ đối chiếu từ khóa chính xác
@@ -133,6 +134,14 @@ export function runSmartSearch(
 
   const normQuery = normalizeVietnamese(trimmed);
   const queryTokens = normQuery.split(' ').filter((t) => t.length >= 2);
+  const VI_STOPWORDS = new Set([
+    'cua', 'la', 'nao', 'nhu', 'the', 'gi', 'bao', 'nhieu', 'trong', 've',
+    'co', 'khong', 'toi', 'minh', 'ban', 'duoc', 'cho', 'voi', 'cac', 'nhung',
+    'nay', 'do', 'tai', 'lieu', 'file', 'van', 'ban', 'hay', 'xin', 'hoi',
+    'biet', 'giai', 'thich', 'chi', 'tiet', 'quy', 'dinh', 'khi', 'neu', 'va',
+  ]);
+  const contentTokens = queryTokens.filter((t) => !VI_STOPWORDS.has(t));
+  const effectiveTokens = contentTokens.length > 0 ? contentTokens : queryTokens;
 
   const activeSemanticTerms = new Set<string>();
   for (const cluster of SEMANTIC_CONCEPT_CLUSTERS) {
@@ -184,9 +193,15 @@ export function runSmartSearch(
     );
 
     const exactPhraseHit = haystack.includes(normQuery);
-    const matchedTokens = queryTokens.filter((token) => haystack.includes(token));
-    const tokenRatio = queryTokens.length > 0 ? matchedTokens.length / queryTokens.length : 0;
-    const keywordScore = Math.min(100, Math.round((exactPhraseHit ? 48 : 0) + tokenRatio * 68));
+    const matchedTokens = effectiveTokens.filter((token) => haystack.includes(token));
+    const rawMatched = queryTokens.filter((token) => haystack.includes(token));
+    const contentRatio = effectiveTokens.length > 0 ? matchedTokens.length / effectiveTokens.length : 0;
+    const rawRatio = queryTokens.length > 0 ? rawMatched.length / queryTokens.length : 0;
+    const tokenRatio = Math.max(contentRatio, rawRatio);
+    const keywordScore = Math.min(
+      100,
+      Math.round((exactPhraseHit ? 48 : 0) + tokenRatio * (matchedTokens.length >= 2 ? 84 : 68))
+    );
 
     let semanticHits = 0;
     const matchedSemanticPhrases: string[] = [];
@@ -345,8 +360,8 @@ export function detectLegalAlertsInSources(
 }
 
 /**
- * Kiểm tra quyền hạn của 4 vai trò:
- * Quản trị hệ thống, Quản trị tổ chức, Biên tập viên, Người xem.
+ * Kiểm tra quyền hạn của 5 vai trò (tập trung tại ROLE_CONFIG):
+ * Quản trị hệ thống, Quản lý kho, Biên tập viên, Thành viên, Khách.
  */
 export interface RoleCapabilities {
   label: string;
@@ -356,6 +371,8 @@ export interface RoleCapabilities {
   canManageSystemSettings: boolean;
   canManageUsers: boolean;
   canManagePermissions: boolean;
+  canViewSystemLogs: boolean;
+  canManageProcessing: boolean;
   canCreateRepoOrFolder: boolean;
   canUploadDocument: boolean;
   canEditDocument: boolean;
@@ -363,84 +380,23 @@ export interface RoleCapabilities {
   canRetryPipeline: boolean;
   canUseAiChat: boolean;
   canCompareAnalyze: boolean;
+  canClassifyTopics: boolean;
+  canUseNotebooks: boolean;
+  canUsePersistentHistory: boolean;
+  canUseKnowledgeGraph: boolean;
+  canEditProfile: boolean;
   canRunEvalLab: boolean;
+  dailyQuestionLimit: number | null;
 }
 
 export function getRoleCapabilities(role: UserRole): RoleCapabilities {
-  switch (role) {
-    case 'system_admin':
-      return {
-        label: 'Quản trị hệ thống',
-        shortLabel: 'QT Hệ thống',
-        description: 'Toàn quyền quản lý hạ tầng AI, tổ chức, người dùng, phân quyền, kiểm thử chất lượng và mọi kho tài liệu.',
-        canAccessAdmin: true,
-        canManageSystemSettings: true,
-        canManageUsers: true,
-        canManagePermissions: true,
-        canCreateRepoOrFolder: true,
-        canUploadDocument: true,
-        canEditDocument: true,
-        canDeleteDocument: true,
-        canRetryPipeline: true,
-        canUseAiChat: true,
-        canCompareAnalyze: true,
-        canRunEvalLab: true,
-      };
-    case 'org_admin':
-      return {
-        label: 'Quản trị tổ chức',
-        shortLabel: 'QT Tổ chức',
-        description: 'Quản lý thành viên, phân quyền kho tài liệu, kiểm thử chất lượng AI và thống kê đơn vị.',
-        canAccessAdmin: true,
-        canManageSystemSettings: false,
-        canManageUsers: true,
-        canManagePermissions: true,
-        canCreateRepoOrFolder: true,
-        canUploadDocument: true,
-        canEditDocument: true,
-        canDeleteDocument: true,
-        canRetryPipeline: true,
-        canUseAiChat: true,
-        canCompareAnalyze: true,
-        canRunEvalLab: true,
-      };
-    case 'editor':
-      return {
-        label: 'Biên tập viên',
-        shortLabel: 'Biên tập viên',
-        description: 'Tải lên, sửa lỗi OCR, cập nhật phiên bản, tạo sổ tay tri thức và so sánh văn bản.',
-        canAccessAdmin: false,
-        canManageSystemSettings: false,
-        canManageUsers: false,
-        canManagePermissions: false,
-        canCreateRepoOrFolder: true,
-        canUploadDocument: true,
-        canEditDocument: true,
-        canDeleteDocument: false,
-        canRetryPipeline: true,
-        canUseAiChat: true,
-        canCompareAnalyze: true,
-        canRunEvalLab: true,
-      };
-    case 'viewer':
-      return {
-        label: 'Người xem',
-        shortLabel: 'Người xem',
-        description: 'Tra cứu thông minh, đọc kiểm chứng song song, hỏi đáp AI và sử dụng sổ tay cá nhân.',
-        canAccessAdmin: false,
-        canManageSystemSettings: false,
-        canManageUsers: false,
-        canManagePermissions: false,
-        canCreateRepoOrFolder: false,
-        canUploadDocument: false,
-        canEditDocument: false,
-        canDeleteDocument: false,
-        canRetryPipeline: false,
-        canUseAiChat: true,
-        canCompareAnalyze: true,
-        canRunEvalLab: false,
-      };
-  }
+  const cfg = getRoleConfig(role);
+  return {
+    label: cfg.label,
+    shortLabel: cfg.shortLabel,
+    description: cfg.description,
+    ...cfg.capabilities,
+  };
 }
 
 export function evaluateResourceAccess(
@@ -451,6 +407,7 @@ export function evaluateResourceAccess(
   action: 'view' | 'edit' | 'delete' | 'share'
 ): boolean {
   if (role === 'system_admin') return true;
+  if (role === 'guest') return action === 'view';
   const matched = permissions.filter(
     (p) =>
       p.targetId === targetId &&
@@ -508,15 +465,48 @@ export function explainDocumentAccess(
     confidential: 'Mật / Ban Giám hiệu',
   };
 
-  const matchedRules = permissions.filter(
-    (p) =>
-      (p.targetId === doc.id || p.targetId === doc.repositoryId || p.targetId === doc.folderId) &&
-      (p.subjectType === 'organization' ||
-        p.subjectId === user.id ||
-        normalizeVietnamese(p.subjectName).includes(normalizeVietnamese(user.department)))
-  );
+  const matchedRules =
+    user.role === 'guest'
+      ? []
+      : permissions.filter(
+          (p) =>
+            (p.targetId === doc.id || p.targetId === doc.repositoryId || p.targetId === doc.folderId) &&
+            (p.subjectType === 'organization' ||
+              p.subjectId === user.id ||
+              normalizeVietnamese(p.subjectName).includes(normalizeVietnamese(user.department)))
+        );
 
   const reasons: string[] = [];
+
+  if (user.role === 'guest') {
+    const isPublicRepo = !repo || repo.visibility === 'organization';
+    if (accessLevel === 'public_org' && isPublicRepo) {
+      reasons.push('Văn bản thuộc nhóm công khai toàn tổ chức nên Khách được phép đọc và tra cứu.');
+      reasons.push('Chế độ Khách chỉ đọc: không chỉnh sửa, không lưu sổ tay và giới hạn 5 câu hỏi/ngày.');
+      return {
+        canView: true,
+        canEdit: false,
+        canDelete: false,
+        accessLevel,
+        accessBadgeLabel: badgeMap[accessLevel],
+        headline: 'Bạn đang xem văn bản công khai với tư cách Khách.',
+        reasons,
+        matchedRules: [],
+      };
+    }
+    reasons.push(`Văn bản thuộc nhóm "${badgeMap[accessLevel]}" — chỉ dành cho tài khoản nội bộ đã đăng nhập.`);
+    reasons.push('Đăng nhập tài khoản tổ chức để kiểm tra quyền truy cập tài liệu này.');
+    return {
+      canView: false,
+      canEdit: false,
+      canDelete: false,
+      accessLevel,
+      accessBadgeLabel: badgeMap[accessLevel],
+      headline: 'Chế độ Khách không có quyền xem tài liệu nội bộ hoặc hạn chế.',
+      reasons,
+      matchedRules: [],
+    };
+  }
 
   if (user.role === 'system_admin') {
     reasons.push(`Vai trò "${caps.label}" được cấp toàn quyền quản trị và kiểm toán trên mọi kho tài liệu.`);
@@ -534,7 +524,7 @@ export function explainDocumentAccess(
   }
 
   if (user.role === 'org_admin') {
-    reasons.push(`Vai trò "${caps.label}" quản lý trực tiếp các kho của Trường ĐH Công nghệ & Tri thức.`);
+    reasons.push(`Vai trò "${caps.label}" quản lý trực tiếp các kho tài liệu của Trường ĐH Công nghệ & Tri thức.`);
     if (accessLevel === 'confidential') {
       reasons.push('Văn bản gắn mức Mật — truy cập được ghi nhận trong nhật ký kiểm toán.');
     }
@@ -544,7 +534,7 @@ export function explainDocumentAccess(
       canDelete: true,
       accessLevel,
       accessBadgeLabel: badgeMap[accessLevel],
-      headline: 'Bạn được cấp quyền quản trị tổ chức đối với tài liệu này.',
+      headline: 'Bạn được cấp quyền quản lý kho đối với tài liệu này.',
       reasons,
       matchedRules,
     };
@@ -626,6 +616,46 @@ export function filterAccessibleDocuments(
   return documents.filter((doc) =>
     explainDocumentAccess(doc, repoMap.get(doc.repositoryId), user, permissions).canView
   );
+}
+
+/**
+ * Lọc danh sách kho tài liệu hiển thị hợp lệ theo vai trò hiện tại.
+ */
+export function filterAccessibleRepositories(
+  repositories: Repository[],
+  documents: Document[],
+  user: User,
+  permissions: Permission[]
+): Repository[] {
+  if (user.role === 'system_admin' || user.role === 'org_admin') {
+    return repositories;
+  }
+  if (user.role === 'guest') {
+    return repositories.filter((r) => r.visibility === 'organization');
+  }
+  const accessibleDocs = filterAccessibleDocuments(documents, repositories, user, permissions);
+  const accessibleRepoIds = new Set(accessibleDocs.map((d) => d.repositoryId));
+  return repositories.filter(
+    (r) => r.visibility === 'organization' || accessibleRepoIds.has(r.id) || r.ownerId === user.id
+  );
+}
+
+/**
+ * Lấy danh sách kho được giao phụ trách cho Quản lý kho / Biên tập viên.
+ */
+export function getAssignedRepositories(
+  user: User,
+  repositories: Repository[],
+  documents: Document[],
+  permissions: Permission[]
+): Repository[] {
+  if (user.role === 'system_admin' || user.role === 'org_admin') {
+    return repositories;
+  }
+  const owned = repositories.filter((r) => r.ownerId === user.id);
+  if (owned.length > 0) return owned;
+  const accessible = filterAccessibleRepositories(repositories, documents, user, permissions);
+  return accessible.slice(0, 3);
 }
 
 /**

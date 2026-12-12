@@ -1,28 +1,29 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Check, Layers, Play, RefreshCw, Save, ScanText, Upload, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import {
-  filterAccessibleDocuments,
-  formatFileSize,
-  getRoleCapabilities,
-} from '../utils/knowledgeEngine';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
+import { formatFileSize } from '../utils/knowledgeEngine';
 import { UploadDocumentModal } from '../components/modals/UploadDocumentModal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { InfoHint, KhoSubNav } from '../components/ui/ArchivalPrimitives';
 import type { OcrReviewBlock, ProcessingStatus } from '../types/entities';
 
 export function ProcessingPage() {
-  const documents = useAppStore((s) => s.documents);
-  const chunks = useAppStore((s) => s.chunks);
-  const repositories = useAppStore((s) => s.repositories);
-  const currentUser = useAppStore((s) => s.currentUser);
-  const permissions = useAppStore((s) => s.permissions);
+  const {
+    documents: accessibleDocs,
+    chunks,
+    repositories,
+    capabilities: caps,
+  } = useWorkspaceScope();
   const retryDocumentPipeline = useAppStore((s) => s.retryDocumentPipeline);
   const advancePipelineStep = useAppStore((s) => s.advancePipelineStep);
   const saveOcrCorrection = useAppStore((s) => s.saveOcrCorrection);
   const openDocumentPreview = useAppStore((s) => s.openDocumentPreview);
   const pushToast = useAppStore((s) => s.pushToast);
 
+  const [searchParams] = useSearchParams();
+  const focusedDocId = searchParams.get('doc');
   const [filter, setFilter] = useState<'all' | ProcessingStatus>('all');
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -32,13 +33,7 @@ export function ProcessingPage() {
   const [activeBoxId, setActiveBoxId] = useState<string | null>(null);
   const [draftBlocksMap, setDraftBlocksMap] = useState<Record<string, OcrReviewBlock[]>>({});
 
-  const caps = getRoleCapabilities(currentUser.role);
   const repoMap = useMemo(() => new Map(repositories.map((r) => [r.id, r.name])), [repositories]);
-
-  const accessibleDocs = useMemo(
-    () => filterAccessibleDocuments(documents, repositories, currentUser, permissions),
-    [documents, repositories, currentUser, permissions]
-  );
 
   const counts = useMemo(
     () => ({
@@ -138,8 +133,18 @@ export function ProcessingPage() {
             const ocrBlocks = getDraftBlocks(doc.id, doc.ocrReviewBlocks ?? []);
             const docChunks = chunks.filter((c) => c.documentId === doc.id);
 
+            const isFocused = Boolean(focusedDocId && doc.id === focusedDocId);
+
             return (
-              <div key={doc.id} className="py-4 space-y-2.5">
+              <div
+                key={doc.id}
+                data-focused-doc={isFocused ? 'true' : undefined}
+                className={`py-4 space-y-2.5 transition-colors ${
+                  isFocused
+                    ? 'bg-[#FBF1EC]/85 dark:bg-[#43312B]/60 px-3 -mx-3 rounded-lg ring-1 ring-[#A62A1E]/35 dark:ring-[#D4493A]/45'
+                    : ''
+                }`}
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2.5">

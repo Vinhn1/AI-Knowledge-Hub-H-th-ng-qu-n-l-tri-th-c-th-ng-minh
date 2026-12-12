@@ -10,12 +10,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Check, Play, Shield, X } from 'lucide-react';
+import { Check, Play, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { EVAL_GOLDEN_DATASET } from '../data/mockEnhancedData';
 import { evalService } from '../services/evalService';
-import { filterAccessibleDocuments, getRoleCapabilities } from '../utils/knowledgeEngine';
 import { InfoHint } from '../components/ui/ArchivalPrimitives';
+import { AccessDeniedPage } from './AccessDeniedPage';
 
 const MODEL_CHOICES = [
   'Llama 3.3 70B + BGE-M3 (Hybrid)',
@@ -25,25 +26,18 @@ const MODEL_CHOICES = [
 ];
 
 export function EvalLabPage() {
-  const currentUser = useAppStore((s) => s.currentUser);
-  const permissions = useAppStore((s) => s.permissions);
-  const documents = useAppStore((s) => s.documents);
-  const chunks = useAppStore((s) => s.chunks);
-  const repositories = useAppStore((s) => s.repositories);
-  const folders = useAppStore((s) => s.folders);
+  const {
+    documents: accessibleDocs,
+    chunks: accessibleChunks,
+    repositories,
+    folders,
+    capabilities: caps,
+    wsPath,
+  } = useWorkspaceScope();
   const evalRuns = useAppStore((s) => s.evalRuns);
   const addEvalRun = useAppStore((s) => s.addEvalRun);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const caps = getRoleCapabilities(currentUser.role);
-  const accessibleDocs = useMemo(
-    () => filterAccessibleDocuments(documents, repositories, currentUser, permissions),
-    [documents, repositories, currentUser, permissions]
-  );
-  const accessibleChunks = useMemo(() => {
-    const ids = new Set(accessibleDocs.map((d) => d.id));
-    return chunks.filter((c) => ids.has(c.documentId));
-  }, [chunks, accessibleDocs]);
   const [selectedRunId, setSelectedRunId] = useState(evalRuns[0]?.id ?? '');
   const [selectedModel, setSelectedModel] = useState(MODEL_CHOICES[0]);
   const [threshold, setThreshold] = useState(0.65);
@@ -96,60 +90,38 @@ export function EvalLabPage() {
   };
 
   if (!caps.canRunEvalLab) {
-    return (
-      <div className="max-w-lg mx-auto px-6 py-16 text-center space-y-3">
-        <Shield className="w-8 h-8 text-seal-600 dark:text-seal-400 mx-auto" />
-        <h2 className="font-display text-lg font-semibold text-ink-900 dark:text-paper-100">
-          Dành cho Biên tập viên &amp; Quản trị
-        </h2>
-        <p className="text-xs text-ink-500 dark:text-night-400 leading-relaxed">
-          Vai trò hiện tại ({caps.label}) không có quyền chạy kiểm thử AI. Đổi vai trò trong menu ảnh đại diện để sử dụng.
-        </p>
-      </div>
-    );
+    return <AccessDeniedPage areaLabel="Kiểm tra độ chuẩn AI" />;
   }
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 space-y-8">
-      {/* Shared Quản trị navigation when user has admin access */}
-      {caps.canAccessAdmin && (
+      {/* Shared Quản trị không gian navigation when user can manage workspace settings */}
+      {caps.canManageWorkspaceSettings && (
         <nav
-          aria-label="Phân mục Quản trị"
+          aria-label="Phân mục Quản trị không gian"
           className="flex items-center gap-6 border-b border-paper-300 dark:border-night-800 overflow-x-auto"
         >
           <Link
-            to="/admin"
+            to={`${wsPath('cai-dat')}?tab=general`}
             className="pb-2.5 text-sm text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 border-b-2 border-transparent whitespace-nowrap"
           >
-            Tổng quan
+            Thông tin chung
           </Link>
           <Link
-            to="/admin?tab=users"
+            to={`${wsPath('cai-dat')}?tab=members`}
             className="pb-2.5 text-sm text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 border-b-2 border-transparent whitespace-nowrap"
           >
             Thành viên
           </Link>
           <Link
-            to="/admin?tab=permissions"
+            to={`${wsPath('cai-dat')}?tab=logs`}
             className="pb-2.5 text-sm text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 border-b-2 border-transparent whitespace-nowrap"
           >
-            Phân quyền
-          </Link>
-          <Link
-            to="/admin?tab=logs"
-            className="pb-2.5 text-sm text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 border-b-2 border-transparent whitespace-nowrap"
-          >
-            Kiểm toán
+            Nhật ký
           </Link>
           <span className="pb-2.5 text-sm font-semibold text-ink-900 dark:text-paper-100 border-b-2 border-seal-600 dark:border-seal-400 whitespace-nowrap">
             Kiểm thử AI
           </span>
-          <Link
-            to="/admin?tab=settings"
-            className="pb-2.5 text-sm text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 border-b-2 border-transparent whitespace-nowrap"
-          >
-            Cài đặt
-          </Link>
         </nav>
       )}
 

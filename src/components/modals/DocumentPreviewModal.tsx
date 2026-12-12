@@ -16,8 +16,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useWorkspaceScope } from '../../hooks/useWorkspaceScope';
 import { documentService } from '../../services/documentService';
-import { formatFileSize, getRoleCapabilities, validateUploadFile } from '../../utils/knowledgeEngine';
+import { formatFileSize, validateUploadFile } from '../../utils/knowledgeEngine';
 import { ExpiredWatermark } from '../ui/ArchivalPrimitives';
 import type {
   AccessLevel,
@@ -96,12 +97,21 @@ export function DocumentPreviewModal() {
   const [shareTarget, setShareTarget] = useState('Nhóm Khoa Công nghệ Thông tin');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const caps = getRoleCapabilities(currentUser.role);
+  const { capabilities: wsCaps, activeWorkspaceId, sharedWithMeRepositories } = useWorkspaceScope();
 
   const doc = useMemo(
     () => documents.find((d) => d.id === previewTarget?.documentId),
     [documents, previewTarget]
   );
+  const sharedGrant = useMemo(
+    () => (doc ? sharedWithMeRepositories.find((item) => item.repository.id === doc.repositoryId) : undefined),
+    [doc, sharedWithMeRepositories]
+  );
+  const isExternalShared = Boolean(doc && doc.workspaceId !== activeWorkspaceId && sharedGrant);
+  const caps = {
+    canEditDocument: isExternalShared ? Boolean(sharedGrant?.canEdit) : wsCaps.canEditDocument,
+    canDeleteDocument: isExternalShared ? false : wsCaps.canDeleteDocument,
+  };
   const content = doc ? documentContents[doc.id] : undefined;
   const docChunks = useMemo(
     () => (doc ? chunks.filter((c) => c.documentId === doc.id) : []),
@@ -216,6 +226,7 @@ export function DocumentPreviewModal() {
           };
           nextChunks = pages.map((p, idx) => ({
             id: `chunk-${doc.id}-${Date.now()}-${idx + 1}`,
+            workspaceId: doc.workspaceId,
             documentId: doc.id,
             chunkIndex: idx + 1,
             pageNumber: p.pageNumber,

@@ -7,6 +7,7 @@ const SHORTCUT_GROUPS = [
     group: 'Lệnh nhanh',
     items: [
       { keys: ['Ctrl', 'K'], label: 'Tìm nhanh & đi tới trang' },
+      { keys: ['Shift', 'N'], label: 'Mở / đóng thông báo' },
       { keys: ['?'], label: 'Xem phím tắt' },
       { keys: ['Esc'], label: 'Đóng hộp thoại' },
     ],

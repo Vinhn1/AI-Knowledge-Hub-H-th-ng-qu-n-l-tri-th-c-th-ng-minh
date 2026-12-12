@@ -62,12 +62,12 @@ export const authService = {
     payload: {
       fullName: string;
       email: string;
-      department: string;
+      department?: string;
       password: string;
     },
     usersPool: User[] = MOCK_USERS
   ): Promise<{ user: User; token: string }> {
-    await delay(320);
+    await delay(260);
     const normalizedEmail = payload.email.trim().toLowerCase();
     if (!payload.fullName.trim() || !normalizedEmail || payload.password.length < 6) {
       throw new Error('Thông tin đăng ký chưa hợp lệ. Mật khẩu tối thiểu 6 ký tự.');
@@ -77,7 +77,7 @@ export const authService = {
     }
     const initials = payload.fullName
       .trim()
-      .split(' ')
+      .split(/\s+/)
       .filter(Boolean)
       .slice(-2)
       .map((w) => w[0]?.toUpperCase() ?? '')
@@ -87,11 +87,12 @@ export const authService = {
       id: `u-${Date.now()}`,
       fullName: payload.fullName.trim(),
       email: payload.email.trim(),
-      role: 'editor',
-      organizationId: 'org-1',
-      department: payload.department.trim() || 'Phòng Đào tạo Đại học',
-      position: 'Thành viên mới',
-      phone: '0900 000 000',
+      role: 'viewer',
+      isPlatformAdmin: false,
+      organizationId: '',
+      department: payload.department?.trim() || 'Không gian cá nhân',
+      position: 'Thành viên',
+      phone: '',
       avatarInitials: initials || 'TV',
       avatarColor: 'bg-ink-800',
       status: 'active',

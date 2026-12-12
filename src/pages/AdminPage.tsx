@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, Lock, Plus, RefreshCw, Save, Shield, Trash2, Unlock, UserPlus } from 'lucide-react';
+import { Download, Lock, Plus, RefreshCw, Save, Trash2, Unlock, UserPlus } from 'lucide-react';
 import {
   CartesianGrid,
   Cell,
@@ -14,22 +14,26 @@ import {
   YAxis,
 } from 'recharts';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { adminService } from '../services/adminService';
 import {
   buildDailyQueryChartData,
   formatRecordsToCsv,
-  getRoleCapabilities,
 } from '../utils/knowledgeEngine';
-import { SealStamp } from '../components/ui/ArchivalPrimitives';
+import { ArchivalHeading, SealStamp } from '../components/ui/ArchivalPrimitives';
+import type { AdminTabId } from '../config/roleConfig';
+import { AccessDeniedPage } from './AccessDeniedPage';
 import type { SystemSettings, UserRole } from '../types/entities';
 
-type AdminTab = 'overview' | 'users' | 'permissions' | 'logs' | 'settings';
+type AdminTab = AdminTabId;
 
 const ARCHIVAL_CHART_COLORS = ['#B2241D', '#344E63', '#7C5C3E', '#534C43', '#A69D8E'];
 
 export function AdminPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { wsPath } = useWorkspaceScope();
   const currentUser = useAppStore((s) => s.currentUser);
+  const workspaces = useAppStore((s) => s.workspaces);
   const organizations = useAppStore((s) => s.organizations);
   const users = useAppStore((s) => s.users);
   const repositories = useAppStore((s) => s.repositories);
@@ -40,6 +44,7 @@ export function AdminPage() {
   const systemSettings = useAppStore((s) => s.systemSettings);
 
   const addUser = useAppStore((s) => s.addUser);
+  const approveUser = useAppStore((s) => s.approveUser);
   const updateUserRole = useAppStore((s) => s.updateUserRole);
   const toggleUserStatus = useAppStore((s) => s.toggleUserStatus);
   const deleteUser = useAppStore((s) => s.deleteUser);
@@ -52,11 +57,14 @@ export function AdminPage() {
   const openDocumentPreview = useAppStore((s) => s.openDocumentPreview);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const caps = getRoleCapabilities(currentUser.role);
+  const isPlatformAdmin = Boolean(currentUser.isPlatformAdmin);
+  const allowedTabs: AdminTab[] = isPlatformAdmin
+    ? ['overview', 'users', 'permissions', 'logs', 'settings']
+    : [];
 
   const initialTab = (searchParams.get('tab') as AdminTab) || 'overview';
   const [activeTab, setActiveTab] = useState<AdminTab>(
-    ['overview', 'users', 'permissions', 'logs', 'settings'].includes(initialTab) ? initialTab : 'overview'
+    allowedTabs.includes(initialTab) ? initialTab : 'overview'
   );
 
   useEffect(() => {
@@ -122,18 +130,8 @@ export function AdminPage() {
     return activityLogs.filter((l) => l.action === logFilter);
   }, [activityLogs, logFilter]);
 
-  if (!caps.canAccessAdmin) {
-    return (
-      <div className="max-w-lg mx-auto px-6 py-16 text-center space-y-3">
-        <Shield className="w-8 h-8 text-seal-600 dark:text-seal-400 mx-auto" />
-        <h2 className="font-display text-lg font-semibold text-ink-900 dark:text-paper-100">
-          Dành cho Quản trị viên
-        </h2>
-        <p className="text-xs text-ink-500 dark:text-night-400 leading-relaxed">
-          Vai trò hiện tại ({caps.label}) không có quyền quản trị. Đổi vai trò trong menu ảnh đại diện để xem.
-        </p>
-      </div>
-    );
+  if (!isPlatformAdmin) {
+    return <AccessDeniedPage areaLabel="Quản trị hệ thống (Cấp nền tảng)" />;
   }
 
   const handleInviteUser = async (e: React.FormEvent) => {
@@ -196,7 +194,7 @@ export function AdminPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `nhat-ky-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `ai-knowledge-hub-nhat-ky-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast({ variant: 'success', title: 'Đã xuất tệp CSV' });
@@ -214,51 +212,66 @@ export function AdminPage() {
     }
   };
 
+  const personalWsCount = workspaces.filter((w) => w.type === 'personal').length;
+  const orgWsCount = workspaces.filter((w) => w.type === 'organization').length;
+
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 space-y-8">
-      {/* Clean Underline Tab Bar (includes Kiểm thử AI link) */}
+      <ArchivalHeading
+        eyebrow="Quản trị cấp nền tảng · Toàn hệ thống"
+        title="Quản trị hệ thống"
+        subtitle={`${workspaces.length} không gian làm việc (${orgWsCount} tổ chức · ${personalWsCount} cá nhân) · ${users.length} tài khoản. Quản trị từng tổ chức nằm tại mục Cài đặt của từng không gian.`}
+      />
+
+      {/* Clean Underline Tab Bar */}
       <nav
-        aria-label="Phân mục Quản trị"
+        aria-label="Phân mục Quản trị hệ thống"
         className="flex items-center gap-6 border-b border-paper-300 dark:border-night-800 overflow-x-auto"
       >
-        {[
-          { id: 'overview', label: 'Tổng quan' },
-          { id: 'users', label: 'Thành viên' },
-          { id: 'permissions', label: 'Phân quyền' },
-          { id: 'logs', label: 'Kiểm toán' },
-        ].map((t) => (
+        {(
+          [
+            { id: 'overview', label: 'Thống kê' },
+            { id: 'users', label: 'Người dùng' },
+            { id: 'permissions', label: 'Phân quyền' },
+            { id: 'logs', label: 'Nhật ký' },
+          ] as Array<{ id: AdminTab; label: string }>
+        )
+          .filter((t) => allowedTabs.includes(t.id))
+          .map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => selectTab(t.id)}
+              className={`pb-2.5 text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === t.id
+                  ? 'border-seal-600 dark:border-seal-400 text-ink-900 dark:text-paper-100 font-semibold'
+                  : 'border-transparent text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+
+        <Link
+          to={wsPath('kiem-tra-ai')}
+          className="pb-2.5 text-sm border-b-2 border-transparent text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 whitespace-nowrap"
+        >
+          Kiểm tra AI
+        </Link>
+
+        {allowedTabs.includes('settings') && (
           <button
-            key={t.id}
             type="button"
-            onClick={() => selectTab(t.id as AdminTab)}
+            onClick={() => selectTab('settings')}
             className={`pb-2.5 text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === t.id
+              activeTab === 'settings'
                 ? 'border-seal-600 dark:border-seal-400 text-ink-900 dark:text-paper-100 font-semibold'
                 : 'border-transparent text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100'
             }`}
           >
-            {t.label}
+            Cài đặt
           </button>
-        ))}
-
-        <Link
-          to="/eval-lab"
-          className="pb-2.5 text-sm border-b-2 border-transparent text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 whitespace-nowrap"
-        >
-          Kiểm thử AI
-        </Link>
-
-        <button
-          type="button"
-          onClick={() => selectTab('settings')}
-          className={`pb-2.5 text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-            activeTab === 'settings'
-              ? 'border-seal-600 dark:border-seal-400 text-ink-900 dark:text-paper-100 font-semibold'
-              : 'border-transparent text-ink-500 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100'
-          }`}
-        >
-          Cài đặt
-        </button>
+        )}
       </nav>
 
       {/* ==================== TAB 1: OVERVIEW (MAX 2 CHARTS) ==================== */}
@@ -517,6 +530,15 @@ export function AdminPage() {
                     </td>
                     <td className="py-3 text-right">
                       <div className="inline-flex items-center justify-end gap-3">
+                        {u.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => approveUser(u.id)}
+                            className="px-2 py-1 rounded bg-ink-900 dark:bg-paper-100 text-paper-50 dark:text-night-950 text-[11px] font-medium cursor-pointer"
+                          >
+                            Duyệt
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={u.id === currentUser.id}
@@ -807,17 +829,10 @@ export function AdminPage() {
       {/* ==================== TAB 5: SETTINGS ==================== */}
       {activeTab === 'settings' && (
         <form onSubmit={handleSaveSettings} className="max-w-2xl space-y-6">
-          {!caps.canManageSystemSettings && (
-            <p className="text-xs text-seal-600 dark:text-seal-400">
-              Chế độ chỉ đọc — chỉ Quản trị hệ thống mới có quyền sửa cấu hình.
-            </p>
-          )}
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="block text-ink-600 dark:text-night-300 mb-1">Mô hình LLM</label>
               <select
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.aiModelProvider}
                 onChange={(e) =>
                   setSettingsDraft({
@@ -825,7 +840,7 @@ export function AdminPage() {
                     aiModelProvider: e.target.value as SystemSettings['aiModelProvider'],
                   })
                 }
-                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 disabled:opacity-60"
+                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900"
               >
                 <option value="openai_gpt4o">GPT-4o Enterprise</option>
                 <option value="qwen_25_72b">Qwen 2.5 72B</option>
@@ -837,7 +852,6 @@ export function AdminPage() {
             <div>
               <label className="block text-ink-600 dark:text-night-300 mb-1">Embedding</label>
               <select
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.embeddingModel}
                 onChange={(e) =>
                   setSettingsDraft({
@@ -845,7 +859,7 @@ export function AdminPage() {
                     embeddingModel: e.target.value as SystemSettings['embeddingModel'],
                   })
                 }
-                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 disabled:opacity-60"
+                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900"
               >
                 <option value="bge-m3-vietnamese">BGE-M3 Multilingual</option>
                 <option value="text-embedding-3-large">text-embedding-3-large</option>
@@ -862,7 +876,6 @@ export function AdminPage() {
                 min={0.5}
                 max={0.95}
                 step={0.01}
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.confidenceThreshold}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, confidenceThreshold: Number(e.target.value) })
@@ -874,7 +887,6 @@ export function AdminPage() {
             <div>
               <label className="block text-ink-600 dark:text-night-300 mb-1">Bộ máy OCR</label>
               <select
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.ocrEngine}
                 onChange={(e) =>
                   setSettingsDraft({
@@ -882,7 +894,7 @@ export function AdminPage() {
                     ocrEngine: e.target.value as SystemSettings['ocrEngine'],
                   })
                 }
-                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 disabled:opacity-60"
+                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900"
               >
                 <option value="PaddleOCR v4">PaddleOCR v4 Tiếng Việt</option>
                 <option value="Tesseract Vi">Tesseract Vi</option>
@@ -892,7 +904,6 @@ export function AdminPage() {
             <div>
               <label className="block text-ink-600 dark:text-night-300 mb-1">Ngôn ngữ</label>
               <select
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.defaultLanguage}
                 onChange={(e) =>
                   setSettingsDraft({
@@ -900,7 +911,7 @@ export function AdminPage() {
                     defaultLanguage: e.target.value as SystemSettings['defaultLanguage'],
                   })
                 }
-                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 disabled:opacity-60"
+                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900"
               >
                 <option value="vi">Tiếng Việt</option>
                 <option value="vi-en">Song ngữ Việt – Anh</option>
@@ -913,12 +924,11 @@ export function AdminPage() {
                 type="number"
                 min={128}
                 max={2048}
-                disabled={!caps.canManageSystemSettings}
                 value={settingsDraft.chunkSizeTokens}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, chunkSizeTokens: Number(e.target.value) })
                 }
-                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 disabled:opacity-60"
+                className="w-full px-3 py-2 rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900"
               />
             </div>
           </div>
@@ -927,7 +937,6 @@ export function AdminPage() {
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={!caps.canManageSystemSettings}
                 checked={settingsDraft.strictGrounding}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, strictGrounding: e.target.checked })
@@ -941,7 +950,6 @@ export function AdminPage() {
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
-                disabled={!caps.canManageSystemSettings}
                 checked={settingsDraft.enableOcr}
                 onChange={(e) =>
                   setSettingsDraft({ ...settingsDraft, enableOcr: e.target.checked })
@@ -954,29 +962,27 @@ export function AdminPage() {
             </label>
           </div>
 
-          {caps.canManageSystemSettings && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <button
-                type="submit"
-                disabled={savingSettings}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium bg-seal-600 text-paper-50 hover:bg-seal-700 disabled:opacity-60 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  resetDemoData();
-                  pushToast({ variant: 'info', title: 'Đã khôi phục dữ liệu mẫu mặc định' });
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium border border-paper-300 dark:border-night-700 text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Khôi phục dữ liệu mẫu</span>
-              </button>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium bg-seal-600 text-paper-50 hover:bg-seal-700 disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                resetDemoData();
+                pushToast({ variant: 'info', title: 'Đã khôi phục dữ liệu mẫu mặc định' });
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium border border-paper-300 dark:border-night-700 text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Khôi phục dữ liệu mẫu</span>
+            </button>
+          </div>
         </form>
       )}
     </div>

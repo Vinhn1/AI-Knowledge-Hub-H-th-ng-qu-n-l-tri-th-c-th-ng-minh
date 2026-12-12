@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookmarkPlus,
@@ -10,6 +10,8 @@ import {
   Download,
   ExternalLink,
   History,
+  Lock,
+  LogIn,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -21,34 +23,31 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { chatService } from '../services/chatService';
 import {
   detectLegalAlertsInSources,
-  filterAccessibleDocuments,
   normalizeVietnamese,
 } from '../utils/knowledgeEngine';
 import { MarkdownRenderer, splitConclusionAndDetails } from '../components/ui/MarkdownRenderer';
 import {
+  ArchivalSearchingAnimation,
   ConfidenceBars,
   ExpiredWatermark,
   SealStamp,
+  VerifiedAnswerSeal,
 } from '../components/ui/ArchivalPrimitives';
 import { UploadDocumentModal } from '../components/modals/UploadDocumentModal';
 import type { AnswerSource, ChatMessage, ChatScopeItem } from '../types/entities';
 
 export function ChatPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const repositories = useAppStore((s) => s.repositories);
-  const folders = useAppStore((s) => s.folders);
-  const documents = useAppStore((s) => s.documents);
   const documentContents = useAppStore((s) => s.documentContents);
-  const chunks = useAppStore((s) => s.chunks);
-  const conversations = useAppStore((s) => s.conversations);
   const activeConversationId = useAppStore((s) => s.activeConversationId);
-  const notebooks = useAppStore((s) => s.notebooks);
   const currentUser = useAppStore((s) => s.currentUser);
-  const permissions = useAppStore((s) => s.permissions);
+  const guestQuota = useAppStore((s) => s.guestQuota);
   const systemSettings = useAppStore((s) => s.systemSettings);
 
   const createConversation = useAppStore((s) => s.createConversation);
@@ -60,14 +59,34 @@ export function ChatPage() {
   const addQueryHistory = useAppStore((s) => s.addQueryHistory);
   const openDocumentPreview = useAppStore((s) => s.openDocumentPreview);
   const pinMessageToNotebook = useAppStore((s) => s.pinMessageToNotebook);
+  const consumeGuestQuestion = useAppStore((s) => s.consumeGuestQuestion);
+  const logout = useAppStore((s) => s.logout);
   const pushToast = useAppStore((s) => s.pushToast);
+
+  const {
+    activeWorkspace,
+    activeWorkspaceId,
+    capabilities,
+    repositories: accessibleRepos,
+    folders: accessibleFolders,
+    documents: accessibleDocs,
+    chunks: accessibleChunks,
+    conversations: workspaceConversations,
+    notebooks,
+  } = useWorkspaceScope();
+
+  const isGuestLimited = currentUser.role === 'guest';
+  const guestRemaining = isGuestLimited ? Math.max(0, guestQuota.limit - guestQuota.used) : null;
+  const guestExhausted = isGuestLimited && guestRemaining === 0;
 
   const [input, setInput] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
 
-  // Progressive disclosure drawers & popovers (mặc định 1 cột đọc rộng, ngăn kéo mở khi cần)
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [pdfDrawerOpen, setPdfDrawerOpen] = useState(false);
+  const [pdfDrawerOpen, setPdfDrawerOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280
+  );
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeTab, setScopeTab] = useState<'repository' | 'folder' | 'document'>('repository');
   const [scopeSearch, setScopeSearch] = useState('');
@@ -87,27 +106,43 @@ export function ChatPage() {
   const initialParamHandled = useRef<string | null>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
 
-  const accessibleDocs = useMemo(
-    () => filterAccessibleDocuments(documents, repositories, currentUser, permissions),
-    [documents, repositories, currentUser, permissions]
+  const repoNameMap = useMemo(
+    () => new Map(accessibleRepos.map((r) => [r.id, r.name])),
+    [accessibleRepos]
   );
 
-  const accessibleChunks = useMemo(() => {
-    const ids = new Set(accessibleDocs.map((d) => d.id));
-    return chunks.filter((c) => ids.has(c.documentId));
-  }, [chunks, accessibleDocs]);
-
-  const repoNameMap = useMemo(() => new Map(repositories.map((r) => [r.id, r.name])), [repositories]);
+  // Đảm bảo luôn có ít nhất 1 phiên hội thoại thuộc Không gian làm việc hiện tại
+  useEffect(() => {
+    setActiveMessageId(null);
+    setActiveCitationIdx(1);
+    setScopeOpen(false);
+    const liveState = useAppStore.getState();
+    const liveWsConvs = liveState.conversations.filter(
+      (c) =>
+        c.workspaceId === activeWorkspaceId &&
+        (!c.ownerUserId || c.ownerUserId === liveState.currentUser.id)
+    );
+    if (liveWsConvs.length === 0) {
+      createConversation(undefined, activeWorkspaceId);
+    } else if (!liveWsConvs.some((c) => c.id === liveState.activeConversationId)) {
+      setActiveConversation(liveWsConvs[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspaceId, workspaceConversations.length]);
 
   const activeConv = useMemo(
-    () => conversations.find((c) => c.id === activeConversationId) ?? conversations[0],
-    [conversations, activeConversationId]
+    () =>
+      workspaceConversations.find((c) => c.id === activeConversationId) ??
+      workspaceConversations[0],
+    [workspaceConversations, activeConversationId]
   );
 
   const activeAssistantMsg = useMemo(() => {
     if (!activeConv) return undefined;
     if (activeMessageId) {
-      const found = activeConv.messages.find((m) => m.id === activeMessageId && m.role === 'assistant');
+      const found = activeConv.messages.find(
+        (m) => m.id === activeMessageId && m.role === 'assistant'
+      );
       if (found) return found;
     }
     return [...activeConv.messages].reverse().find((m) => m.role === 'assistant');
@@ -162,9 +197,27 @@ export function ChatPage() {
     }
   };
 
-  const handleSend = async (overrideQuestion?: string) => {
+  const handleSend = async (overrideQuestion?: string, overrideConvId?: string) => {
     const questionText = (overrideQuestion ?? input).trim();
-    if (!questionText || isStreaming || !activeConv) return;
+    const targetConvId = overrideConvId ?? activeConv?.id;
+    const targetConv =
+      workspaceConversations.find((c) => c.id === targetConvId) ?? activeConv;
+    if (!questionText || isStreaming) return;
+
+    const convId = targetConv?.id ?? createConversation();
+    const convScopes = targetConv?.scopes ?? [{ type: 'all', id: 'all', label: 'Toàn bộ' }];
+
+    if (guestExhausted) {
+      pushToast({
+        variant: 'info',
+        title: `Đã dùng hết ${guestQuota.limit} câu hỏi hôm nay`,
+        description: 'Đăng nhập tài khoản tổ chức để hỏi đáp không giới hạn.',
+      });
+      return;
+    }
+    if (isGuestLimited) {
+      consumeGuestQuestion();
+    }
 
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
     const userMsg: ChatMessage = {
@@ -175,20 +228,25 @@ export function ChatPage() {
     };
 
     shouldAutoScrollRef.current = true;
-    appendMessage(activeConv.id, userMsg);
+    appendMessage(convId, userMsg);
     setInput('');
     setIsStreaming(true);
+    setIsSearching(true);
 
     try {
-      const payload = await chatService.askQuestion({
-        question: questionText,
-        scopes: activeConv.scopes,
-        documents: accessibleDocs,
-        chunks: accessibleChunks,
-        repositories,
-        folders,
-        confidenceThreshold: systemSettings.confidenceThreshold,
-      });
+      const [payload] = await Promise.all([
+        chatService.askQuestion({
+          question: questionText,
+          scopes: convScopes,
+          documents: accessibleDocs,
+          chunks: accessibleChunks,
+          repositories: accessibleRepos,
+          folders: accessibleFolders,
+          confidenceThreshold: systemSettings.confidenceThreshold,
+        }),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 320)),
+      ]);
+      setIsSearching(false);
 
       const assistantMsgId = `msg-a-${Date.now()}`;
       const assistantMsg: ChatMessage = {
@@ -206,17 +264,17 @@ export function ChatPage() {
         createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
         isStreaming: true,
       };
-      appendMessage(activeConv.id, assistantMsg);
+      appendMessage(convId, assistantMsg);
       setActiveMessageId(assistantMsgId);
       setActiveCitationIdx(1);
 
       const fullText = payload.answer;
-      const step = Math.max(28, Math.ceil(fullText.length / 16));
+      const step = Math.max(36, Math.ceil(fullText.length / 12));
       let cursor = 0;
       await new Promise<void>((resolve) => {
         const timer = window.setInterval(() => {
           cursor = Math.min(fullText.length, cursor + step);
-          updateMessage(activeConv.id, assistantMsgId, {
+          updateMessage(convId, assistantMsgId, {
             content: fullText.slice(0, cursor),
             isStreaming: cursor < fullText.length,
           });
@@ -224,42 +282,47 @@ export function ChatPage() {
             window.clearInterval(timer);
             resolve();
           }
-        }, 24);
+        }, 20);
       });
 
       setJustFinishedMsgId(assistantMsgId);
 
-      addQueryHistory({
-        id: `qh-${Date.now()}`,
-        userId: currentUser.id,
-        userName: currentUser.fullName,
-        conversationId: activeConv.id,
-        question: questionText,
-        answer: fullText,
-        scopeLabel: activeConv.scopes.map((s) => s.label).join(', '),
-        sources: payload.sources,
-        notFound: payload.notFound,
-        groundingLevel: payload.groundingLevel,
-        responseTimeMs: payload.responseTimeMs,
-        createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      });
+      if (capabilities.canUsePersistentHistory) {
+        addQueryHistory({
+          id: `qh-${Date.now()}`,
+          workspaceId: activeWorkspaceId,
+          userId: currentUser.id,
+          userName: currentUser.fullName,
+          conversationId: convId,
+          question: questionText,
+          answer: fullText,
+          scopeLabel: convScopes.map((s) => s.label).join(', '),
+          sources: payload.sources,
+          notFound: payload.notFound,
+          groundingLevel: payload.groundingLevel,
+          responseTimeMs: payload.responseTimeMs,
+          createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        });
+      }
     } finally {
+      setIsSearching(false);
       setIsStreaming(false);
     }
   };
 
   useEffect(() => {
     const qParam = searchParams.get('q');
-    if (qParam && initialParamHandled.current !== qParam) {
-      initialParamHandled.current = qParam;
-      createConversation();
+    const key = `${activeWorkspaceId}:${qParam ?? ''}`;
+    if (qParam && initialParamHandled.current !== key) {
+      initialParamHandled.current = key;
+      const newConvId = createConversation();
       setSearchParams({}, { replace: true });
       window.setTimeout(() => {
-        void handleSend(qParam);
-      }, 90);
+        void handleSend(qParam, newConvId);
+      }, 60);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, activeWorkspaceId]);
 
   const handleToggleScope = (item: ChatScopeItem) => {
     if (!activeConv) return;
@@ -272,7 +335,10 @@ export function ChatPage() {
     const next = exists
       ? withoutAll.filter((s) => !(s.id === item.id && s.type === item.type))
       : [...withoutAll, item];
-    setConversationScopes(activeConv.id, next.length > 0 ? next : [{ type: 'all', id: 'all', label: 'Toàn bộ' }]);
+    setConversationScopes(
+      activeConv.id,
+      next.length > 0 ? next : [{ type: 'all', id: 'all', label: 'Toàn bộ' }]
+    );
   };
 
   const handleCopy = (msg: ChatMessage) => {
@@ -287,6 +353,8 @@ export function ChatPage() {
     const md = [
       `# ${activeConv.title}`,
       '',
+      `_Xuất từ AI Knowledge Hub – Không gian: ${activeWorkspace?.name ?? ''}_`,
+      '',
       ...activeConv.messages.map((m) => {
         const roleLabel = m.role === 'user' ? '## Câu hỏi' : '## Trả lời';
         const src = m.sources?.length
@@ -300,7 +368,7 @@ export function ChatPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `an-thu-${activeConv.id}.md`;
+    a.download = `ai-knowledge-hub-${activeConv.id}.md`;
     a.click();
     URL.revokeObjectURL(url);
     setMoreMenuOpen(false);
@@ -309,20 +377,38 @@ export function ChatPage() {
 
   const handleRegenerate = (msgIndex: number) => {
     if (!activeConv) return;
-    const prevUser = [...activeConv.messages.slice(0, msgIndex)].reverse().find((m) => m.role === 'user');
+    const prevUser = [...activeConv.messages.slice(0, msgIndex)]
+      .reverse()
+      .find((m) => m.role === 'user');
     if (prevUser) void handleSend(prevUser.content);
   };
 
   const scopeSummary = useMemo(() => {
     const scopes = activeConv?.scopes ?? [];
-    if (scopes.length === 0 || scopes.some((s) => s.type === 'all')) return 'Toàn bộ';
+    if (scopes.length === 0 || scopes.some((s) => s.type === 'all')) {
+      return `Toàn bộ ${activeWorkspace?.type === 'personal' ? 'không gian cá nhân' : 'tổ chức'}`;
+    }
     if (scopes.length === 1) return scopes[0].label;
     return `${scopes[0].label} +${scopes.length - 1}`;
-  }, [activeConv?.scopes]);
+  }, [activeConv?.scopes, activeWorkspace?.type]);
+
+  const emptySuggestions = useMemo(() => {
+    if (activeWorkspaceId === 'ws-org-dcl') {
+      return [
+        'Quy định về điều kiện xét tốt nghiệp trình độ đại học như thế nào?',
+        'Điều kiện xét nâng bậc lương trước thời hạn đối với viên chức là gì?',
+        'Theo Quy chế đào tạo 2023 (815/QĐ-ĐHCNTT), tỷ trọng điểm quá trình là bao nhiêu?',
+      ];
+    }
+    if (accessibleDocs.length > 0) {
+      return accessibleDocs.slice(0, 3).map((d) => `Tóm tắt nội dung chính trong "${d.title}"?`);
+    }
+    return ['Hãy tải tài liệu đầu tiên để bắt đầu hỏi đáp AI có dẫn chứng.'];
+  }, [activeWorkspaceId, accessibleDocs]);
 
   return (
     <div className="h-[calc(100vh-56px)] flex relative overflow-hidden bg-paper-100 dark:bg-night-950">
-      {/* Slide-over Left Drawer: Lịch sử hội thoại (ẩn mặc định) */}
+      {/* Slide-over Left Drawer: Lịch sử hội thoại trong không gian hiện tại */}
       <AnimatePresence>
         {historyOpen && (
           <div className="fixed inset-0 z-40 flex">
@@ -342,7 +428,7 @@ export function ChatPage() {
             >
               <div className="px-4 py-3.5 border-b border-paper-300 dark:border-night-800 flex items-center justify-between gap-2">
                 <span className="font-display text-sm font-semibold text-ink-900 dark:text-paper-100">
-                  Lịch sử
+                  Lịch sử · {activeWorkspace?.name}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -371,7 +457,7 @@ export function ChatPage() {
               </div>
 
               <div className="flex-1 overflow-y-auto divide-y divide-paper-200 dark:divide-night-800">
-                {conversations.map((conv) => {
+                {workspaceConversations.map((conv) => {
                   const active = conv.id === activeConv?.id;
                   const lastA = [...conv.messages].reverse().find((m) => m.role === 'assistant');
                   const hasExpired = lastA?.sources?.some((s) => s.legalStatus === 'expired');
@@ -428,26 +514,47 @@ export function ChatPage() {
         )}
       </AnimatePresence>
 
-      {/* Main Column: 1 cột đọc rộng (thu hẹp gọn khi ngăn kéo PDF bên phải mở) */}
+      {/* Main Column */}
       <section className="flex-1 min-w-0 flex flex-col">
-        {/* Top Slim Action Strip (max 2 secondary actions) */}
         <div className="px-4 sm:px-8 py-2.5 border-b border-paper-300/80 dark:border-night-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer whitespace-nowrap"
-            >
-              <History className="w-3.5 h-3.5" />
-              Lịch sử
-            </button>
+            {capabilities.canUsePersistentHistory ? (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer whitespace-nowrap"
+              >
+                <History className="w-3.5 h-3.5" />
+                Lịch sử
+              </button>
+            ) : (
+              <span className="font-mono text-[11px] uppercase tracking-wider text-ink-500 dark:text-night-400 whitespace-nowrap">
+                Phiên tạm · Còn {guestRemaining}/{guestQuota.limit} câu
+              </span>
+            )}
             <span className="text-paper-300 dark:text-night-700">/</span>
             <p className="text-xs font-medium text-ink-800 dark:text-paper-200 truncate">
-              {activeConv?.title ?? 'Phiên mới'}
+              {activeConv?.title ?? 'Phiên hỏi đáp AI Knowledge Hub'}
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline font-mono text-[10.5px] text-ink-500 dark:text-night-400">
+              {accessibleDocs.length} tài liệu khả dụng
+            </span>
+            {isGuestLimited && (
+              <button
+                type="button"
+                onClick={() => {
+                  logout({ showToast: false, broadcast: false, redirectToLanding: false });
+                  navigate('/dang-nhap', { replace: true });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-ink-900 dark:bg-paper-100 text-paper-50 dark:text-night-950 cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="w-3 h-3" />
+                Đăng nhập
+              </button>
+            )}
             {activeSources.length > 0 && (
               <button
                 type="button"
@@ -467,30 +574,47 @@ export function ChatPage() {
         {/* Reading Stream */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-8">
           <div className={`mx-auto space-y-10 ${pdfDrawerOpen ? 'max-w-2xl' : 'max-w-3xl'}`}>
-            {activeConv?.messages.length === 0 ? (
+            {!activeConv || activeConv.messages.length === 0 ? (
               <div className="py-16 text-center space-y-4">
-                <p className="font-display text-xl font-semibold text-ink-900 dark:text-paper-100">
-                  Bắt đầu tra cứu
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ink-500 dark:text-night-400">
+                  {activeWorkspace?.name} · {accessibleDocs.length} tài liệu
                 </p>
-                <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-ink-600 dark:text-night-400">
-                  {[
-                    'Quy định về điều kiện xét tốt nghiệp trình độ đại học như thế nào?',
-                    'Điều kiện xét nâng bậc lương trước thời hạn đối với viên chức là gì?',
-                    'Theo Quy chế đào tạo 2023 (815/QĐ-ĐHCNTT), tỷ trọng điểm quá trình là bao nhiêu?',
-                  ].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => void handleSend(q)}
-                      className="hover:text-seal-600 dark:hover:text-seal-400 underline underline-offset-4 decoration-paper-300 dark:decoration-night-700 cursor-pointer"
-                    >
-                      {q.slice(0, 42)}…
-                    </button>
-                  ))}
-                </div>
+                <p className="font-display text-xl font-semibold text-ink-900 dark:text-paper-100">
+                  Bắt đầu tra cứu có dẫn chứng
+                </p>
+                {accessibleDocs.length === 0 ? (
+                  <div className="space-y-3">
+                    <p className="text-xs text-ink-500 dark:text-night-400 max-w-md mx-auto">
+                      Không gian làm việc này hiện chưa có tài liệu nào. Hãy tải tệp lên để AI đọc và trả lời kèm số trang.
+                    </p>
+                    {capabilities.canUploadDocument && (
+                      <button
+                        type="button"
+                        onClick={() => setUploadOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-seal-600 hover:bg-seal-700 text-paper-50 text-xs font-medium cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Tải tài liệu đầu tiên
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-ink-600 dark:text-night-400">
+                    {emptySuggestions.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => void handleSend(q)}
+                        className="hover:text-seal-600 dark:hover:text-seal-400 underline underline-offset-4 decoration-paper-300 dark:decoration-night-700 cursor-pointer"
+                      >
+                        {q.length > 52 ? `${q.slice(0, 52)}…` : q}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
-              activeConv?.messages.map((msg, idx) => {
+              activeConv.messages.map((msg, idx) => {
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="pt-2">
@@ -513,30 +637,42 @@ export function ChatPage() {
                 return (
                   <article
                     key={msg.id}
-                    className="grid grid-cols-1 md:grid-cols-12 gap-6 pb-8 border-b border-paper-300/80 dark:border-night-800"
+                    className="relative rounded-md bg-paper-50/95 dark:bg-night-900/95 border border-paper-300 dark:border-night-800 paper-sheet-shadow p-5 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-6"
                   >
-                    {/* Main Answer Sheet */}
-                    <div className="md:col-span-9 space-y-3">
+                    {!msg.isStreaming && (
+                      <div className="md:col-span-12 flex items-center justify-between gap-3 pb-3 border-b border-paper-200 dark:border-night-800">
+                        <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-500 dark:text-night-400">
+                          PHIẾU TRẢ LỜI TRA CỨU · {msg.createdAt}
+                        </span>
+                        <VerifiedAnswerSeal
+                          sourceCount={sources.length}
+                          refused={isInsufficient}
+                        />
+                      </div>
+                    )}
+
+                    <div className={sources.length > 0 ? 'md:col-span-8 space-y-3' : 'md:col-span-12 space-y-3'}>
                       {isInsufficient ? (
                         <div className="space-y-2.5">
                           <p className="text-[15px] text-ink-800 dark:text-paper-200 leading-relaxed">
                             {msg.refusalReason ??
-                              'Kho lưu trữ hiện chưa có văn bản đủ căn cứ để trả lời câu hỏi này.'}
+                              'Kho lưu trữ trong không gian này hiện chưa có văn bản đủ căn cứ để trả lời câu hỏi này.'}
                           </p>
-                          <div className="flex items-center gap-3 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setUploadOpen(true)}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
-                            >
-                              <Upload className="w-3.5 h-3.5" />
-                              Tải văn bản bổ sung
-                            </button>
-                          </div>
+                          {capabilities.canUploadDocument && (
+                            <div className="flex items-center gap-3 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setUploadOpen(true)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
+                              >
+                                <Upload className="w-3.5 h-3.5" />
+                                Tải văn bản bổ sung
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <>
-                          {/* Kết luận ngắn gọn luôn đứng đầu */}
                           <MarkdownRenderer
                             content={hasDetails ? conclusion : msg.content}
                             sources={sources}
@@ -547,7 +683,6 @@ export function ChatPage() {
                             onCitationHover={(cIdx) => handleHoverCitation(msg.id, cIdx)}
                           />
 
-                          {/* Chi tiết gập/mở */}
                           {hasDetails && (
                             <div className="pt-1">
                               <button
@@ -588,7 +723,6 @@ export function ChatPage() {
                         </>
                       )}
 
-                      {/* Cảnh báo văn bản hết hiệu lực gọn 1 dòng + 1 hành động */}
                       {expiredAlert && (
                         <div className="pt-1 flex flex-wrap items-center gap-2 text-xs text-seal-600 dark:text-seal-400">
                           <span className="font-medium">
@@ -609,7 +743,6 @@ export function ChatPage() {
                         </div>
                       )}
 
-                      {/* Hàng thao tác gọn bên dưới câu trả lời */}
                       {!msg.isStreaming && (
                         <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-ink-500 dark:text-night-400">
                           <ConfidenceBars
@@ -630,36 +763,38 @@ export function ChatPage() {
                             Sao chép
                           </button>
 
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPinMenuMsgId((cur) => (cur === msg.id ? null : msg.id))
-                              }
-                              className="inline-flex items-center gap-1 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
-                            >
-                              <BookmarkPlus className="w-3.5 h-3.5" />
-                              Ghim
-                            </button>
-                            {pinMenuMsgId === msg.id && (
-                              <div className="absolute left-0 bottom-full mb-1.5 w-52 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 shadow-lg py-1 z-30">
-                                {notebooks.map((nb) => (
-                                  <button
-                                    key={nb.id}
-                                    type="button"
-                                    onClick={() => {
-                                      pinMessageToNotebook(nb.id, msg);
-                                      setPinMenuMsgId(null);
-                                      pushToast({ variant: 'success', title: `Đã ghim vào ${nb.title}` });
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 text-xs text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850 truncate cursor-pointer"
-                                  >
-                                    {nb.title}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                          {capabilities.canUseNotebooks && notebooks.length > 0 && (
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPinMenuMsgId((cur) => (cur === msg.id ? null : msg.id))
+                                }
+                                className="inline-flex items-center gap-1 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
+                              >
+                                <BookmarkPlus className="w-3.5 h-3.5" />
+                                Ghim
+                              </button>
+                              {pinMenuMsgId === msg.id && (
+                                <div className="absolute left-0 bottom-full mb-1.5 w-52 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 shadow-lg py-1 z-30">
+                                  {notebooks.map((nb) => (
+                                    <button
+                                      key={nb.id}
+                                      type="button"
+                                      onClick={() => {
+                                        pinMessageToNotebook(nb.id, msg);
+                                        setPinMenuMsgId(null);
+                                        pushToast({ variant: 'success', title: `Đã ghim vào ${nb.title}` });
+                                      }}
+                                      className="w-full text-left px-3 py-1.5 text-xs text-ink-700 dark:text-paper-200 hover:bg-paper-200/70 dark:hover:bg-night-850 truncate cursor-pointer"
+                                    >
+                                      {nb.title}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           <button
                             type="button"
@@ -672,7 +807,6 @@ export function ChatPage() {
                         </div>
                       )}
 
-                      {/* Câu hỏi gợi ý nối tiếp (tối đa 2) */}
                       {!msg.isStreaming &&
                         idx === (activeConv?.messages.length ?? 0) - 1 &&
                         msg.followUpQuestions &&
@@ -692,20 +826,29 @@ export function ChatPage() {
                         )}
                     </div>
 
-                    {/* Lề phải: Dấu mộc nguồn (Margin Stamps) */}
                     {sources.length > 0 && (
                       <aside
                         aria-label="Nguồn xác thực"
-                        className="md:col-span-3 md:border-l md:border-paper-300/70 md:dark:border-night-800 md:pl-4 space-y-2.5"
+                        className="md:col-span-4 md:border-l md:border-paper-300/80 md:dark:border-night-800 md:pl-4 space-y-3"
                       >
-                        {sources.map((src) => {
+                        <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-500 dark:text-night-400">
+                          Dẫn chiếu gốc ({sources.length})
+                        </p>
+                        {sources.map((src, srcIdx) => {
                           const isSelected =
                             pdfDrawerOpen &&
                             activeAssistantMsg?.id === msg.id &&
                             activeCitationIdx === src.citationIndex;
                           const isExpired = src.legalStatus === 'expired';
                           return (
-                            <div key={src.chunkId} className="space-y-1">
+                            <div
+                              key={src.chunkId}
+                              className={`space-y-1 p-2 rounded transition-colors ${
+                                isSelected
+                                  ? 'bg-paper-200/75 dark:bg-night-850'
+                                  : 'hover:bg-paper-100/80 dark:hover:bg-night-850/40'
+                              }`}
+                            >
                               <div className="flex items-center gap-2">
                                 <SealStamp
                                   citationIndex={src.citationIndex}
@@ -713,7 +856,9 @@ export function ChatPage() {
                                   expired={isExpired}
                                   active={isSelected}
                                   animate={shouldAnimateStamp}
+                                  animationDelayMs={srcIdx * 120}
                                   onClick={() => handleOpenCitation(msg.id, src.citationIndex)}
+                                  onMouseEnter={() => handleHoverCitation(msg.id, src.citationIndex)}
                                 />
                                 <span className="font-mono text-[11px] text-ink-500 dark:text-night-400 truncate">
                                   {src.documentNumber ?? src.repositoryName}
@@ -722,7 +867,7 @@ export function ChatPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenCitation(msg.id, src.citationIndex)}
-                                className="block text-left text-xs text-ink-700 dark:text-paper-200 hover:text-seal-600 dark:hover:text-seal-400 line-clamp-2 leading-snug cursor-pointer"
+                                className="block text-left text-xs text-ink-800 dark:text-paper-200 hover:text-seal-600 dark:hover:text-seal-400 line-clamp-2 leading-snug cursor-pointer"
                               >
                                 {src.documentTitle}
                               </button>
@@ -735,20 +880,21 @@ export function ChatPage() {
                 );
               })
             )}
+            {isSearching && (
+              <ArchivalSearchingAnimation label="Đang lật tìm điều khoản & đóng dấu số trang..." />
+            )}
             <div ref={messagesEndRef} />
           </div>
         </div>
 
-        {/* Bottom Composer + Single Slim Control Bar */}
+        {/* Bottom Composer */}
         <div
           ref={controlsRef}
           className="px-4 sm:px-8 py-3.5 border-t border-paper-300/80 dark:border-night-800 bg-paper-100 dark:bg-night-950"
         >
           <div className={`mx-auto space-y-2 ${pdfDrawerOpen ? 'max-w-2xl' : 'max-w-3xl'}`}>
-            {/* 1 thanh điều khiển duy nhất phía trên ô nhập */}
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 relative">
-                {/* 1 chip Phạm vi mở popover */}
                 <button
                   type="button"
                   onClick={() => {
@@ -813,7 +959,7 @@ export function ChatPage() {
 
                     <div className="max-h-52 overflow-y-auto space-y-1">
                       {scopeTab === 'repository' &&
-                        repositories.map((repo) => {
+                        accessibleRepos.map((repo) => {
                           const checked = activeConv?.scopes.some(
                             (s) => s.type === 'repository' && s.id === repo.id
                           );
@@ -833,7 +979,7 @@ export function ChatPage() {
                         })}
 
                       {scopeTab === 'folder' &&
-                        folders
+                        accessibleFolders
                           .filter(
                             (f) =>
                               !scopeSearch.trim() ||
@@ -908,7 +1054,6 @@ export function ChatPage() {
                   </div>
                 )}
 
-                {/* Chỉ nguồn toggle */}
                 <button
                   type="button"
                   onClick={() => setOnlySourcedMode((v) => !v)}
@@ -923,7 +1068,6 @@ export function ChatPage() {
                 </button>
               </div>
 
-              {/* Menu "..." gom hành động phụ (Xuất, Tạo mới) */}
               <div className="relative">
                 <button
                   type="button"
@@ -964,35 +1108,58 @@ export function ChatPage() {
               </div>
             </div>
 
-            {/* Input Form */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSend();
-              }}
-              className="flex items-center gap-2 p-1.5 rounded-lg bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 focus-within:border-ink-700 dark:focus-within:border-paper-300"
-            >
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                disabled={isStreaming}
-                placeholder="Đặt câu hỏi về văn bản lưu trữ..."
-                className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-paper-100 placeholder:text-ink-400 dark:placeholder:text-night-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={isStreaming || !input.trim()}
-                className="px-4 py-2 rounded-md text-xs font-medium bg-seal-600 hover:bg-seal-700 dark:bg-seal-500 text-paper-50 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            {guestExhausted ? (
+              <div className="p-3 rounded-lg bg-seal-50/70 dark:bg-seal-950/40 border border-seal-600/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-seal-700 dark:text-seal-300 font-medium">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  Đã hết {guestQuota.limit} câu hỏi AI hôm nay (chế độ Khách).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout({ showToast: false, broadcast: false, redirectToLanding: false });
+                    navigate('/dang-nhap', { replace: true });
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-seal-600 hover:bg-seal-700 text-paper-50 font-medium cursor-pointer whitespace-nowrap"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Đăng nhập tài khoản tổ chức
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSend();
+                }}
+                className="flex items-center gap-2 p-1.5 rounded-lg bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 focus-within:border-ink-700 dark:focus-within:border-paper-300"
               >
-                {isStreaming ? 'Đang tra...' : 'Hỏi'}
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  disabled={isStreaming}
+                  placeholder={
+                    isGuestLimited
+                      ? `Hỏi trên văn bản công khai (còn ${guestRemaining}/${guestQuota.limit} câu hôm nay)...`
+                      : `Đặt câu hỏi trên tài liệu trong ${activeWorkspace?.name ?? 'không gian này'}...`
+                  }
+                  className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-paper-100 placeholder:text-ink-400 dark:placeholder:text-night-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isStreaming || !input.trim()}
+                  className="px-4 py-2 rounded-md text-xs font-medium bg-seal-600 hover:bg-seal-700 dark:bg-seal-500 text-paper-50 disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {isStreaming ? 'Đang tra...' : 'Hỏi'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Right Slide-Over Verification PDF Drawer (CHỈ mở khi bấm dấu mộc hoặc Đối chiếu) */}
+      {/* Right Slide-Over Verification PDF Drawer */}
       <AnimatePresence>
         {pdfDrawerOpen && activeSource && (
           <motion.aside
@@ -1003,7 +1170,6 @@ export function ChatPage() {
             aria-label="Văn bản gốc đối chiếu"
             className="w-full lg:w-[46%] xl:w-[44%] shrink-0 fixed lg:static inset-y-0 right-0 z-30 flex flex-col border-l border-paper-300 dark:border-night-800 bg-paper-200/70 dark:bg-night-900 shadow-2xl lg:shadow-none"
           >
-            {/* PDF Drawer Header */}
             <div className="px-4 py-2.5 bg-paper-50 dark:bg-night-900 border-b border-paper-300 dark:border-night-800 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 {activeSources.map((src) => (
@@ -1059,13 +1225,11 @@ export function ChatPage() {
               </div>
             </div>
 
-            {/* Tờ văn bản gốc trên giấy cotton */}
             <div className="flex-1 overflow-y-auto p-5 sm:p-7">
               <div
                 style={{ fontSize: `${(pdfZoom / 100) * 14}px` }}
                 className="relative mx-auto max-w-xl bg-paper-50 dark:bg-night-950 border border-paper-300 dark:border-night-800 shadow-sm px-6 sm:px-9 py-8 space-y-5"
               >
-                {/* Dấu HẾT HIỆU LỰC chéo mờ trên tờ giấy */}
                 {activeSource.legalStatus === 'expired' && (
                   <div className="absolute top-6 right-6 z-10">
                     <ExpiredWatermark />
@@ -1082,10 +1246,12 @@ export function ChatPage() {
                   </h3>
                 </div>
 
-                {/* Highlight bút dạ quang + ghi chú lề (không dùng khung viền hộp) */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
                   <div className="sm:col-span-9 leading-[1.8] text-ink-800 dark:text-paper-200 whitespace-pre-line">
-                    <mark className="paper-highlight animate-highlight-sweep px-1 py-0.5 text-ink-900 dark:text-paper-100">
+                    <mark
+                      key={`${activeSource.chunkId}-${activeCitationIdx}`}
+                      className="paper-highlight animate-highlight-sweep px-1 py-0.5 text-ink-900 dark:text-paper-100"
+                    >
                       {activeSourcePage?.text ?? activeSource.excerpt}
                     </mark>
                   </div>
@@ -1106,7 +1272,7 @@ export function ChatPage() {
                     onClick={() => openDocumentPreview(activeSource.documentId, activeSource.pageNumber)}
                     className="text-slateink-600 dark:text-slateink-400 hover:text-seal-600 dark:hover:text-seal-400 shrink-0 cursor-pointer"
                   >
-                    Xem lược đồ
+                    Xem đầy đủ
                   </button>
                 </div>
               </div>

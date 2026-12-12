@@ -1,6 +1,6 @@
-# TriThức.AI — Nền tảng Quản trị Tri thức & Văn bản Pháp quy Kiểm chứng được cho Tổ chức Việt Nam
+# AI Knowledge Hub – Hệ thống quản lý tri thức thông minh
 
-**TriThức.AI** (tiền thân: *AI Knowledge Hub*) là ứng dụng web Frontend chuyên sâu cho quản trị tri thức doanh nghiệp và cơ sở giáo dục Việt Nam, được thiết kế quanh định vị cốt lõi:
+**AI Knowledge Hub** (*Xây dựng website quản lý, tra cứu và khai thác tài liệu thông minh ứng dụng trí tuệ nhân tạo*) là ứng dụng web quản trị, tra cứu và khai thác tri thức thông minh cho tổ chức và doanh nghiệp Việt Nam:
 
 > **"Trợ lý tri thức có chứng cứ cho tổ chức Việt Nam — mọi câu trả lời đều kiểm chứng được tới từng trang, từng đoạn và đúng tình trạng hiệu lực văn bản."**
 
@@ -30,7 +30,7 @@ Tài liệu nghiên cứu thị trường (16 sản phẩm đối chiếu) và �
 ```text
 src/
 ├── components/
-│   ├── brand/          # BrandLogo (Ấn triện Ngọc Bích TriThức.AI)
+│   ├── brand/          # BrandLogo (Biểu trưng dấu mộc AI·KH — AI Knowledge Hub)
 │   ├── layout/         # AppLayout (Sidebar phân nhóm, Header, Phím tắt G+key)
 │   ├── modals/         # CommandPalette, DocumentPreviewModal (Lược đồ văn bản),
 │   │                   # UploadDocumentModal, AccessTransparencyModal, OnboardingModal, ShortcutsModal

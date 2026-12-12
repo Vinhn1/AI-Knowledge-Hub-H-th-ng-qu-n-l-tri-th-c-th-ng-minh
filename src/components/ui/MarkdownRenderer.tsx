@@ -348,14 +348,18 @@ function CitationStampPopover({
         expired={isExpired}
         active={isActive}
         animate={animate}
-        onClick={onClick}
+        animationDelayMs={Math.max(0, (index - 1) * 110)}
+        onClick={() => {
+          setHovered(false);
+          onClick();
+        }}
         ariaLabel={`Đối chiếu trang ${source?.pageNumber ?? index}: ${source?.documentTitle ?? ''}`}
       />
 
       {hovered && source && (
         <span
           role="tooltip"
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2 z-40 w-72 p-3 rounded-md bg-ink-900 dark:bg-night-850 text-paper-100 border border-night-700 shadow-xl text-left block"
+          className="pointer-events-none absolute left-0 top-full mt-2 z-40 w-72 p-3 rounded-md bg-ink-900 dark:bg-night-850 text-paper-100 border border-night-700 shadow-xl text-left block"
         >
           <span className="flex items-center justify-between gap-2 text-[11px] font-mono text-paper-300">
             <span>
@@ -363,11 +367,13 @@ function CitationStampPopover({
             </span>
             {isExpired && <span className="text-seal-400 font-semibold">HẾT HIỆU LỰC</span>}
           </span>
-          <span className="block text-xs font-semibold text-paper-50 mt-1 line-clamp-1">
+          <span className="text-xs font-semibold text-paper-50 mt-1 line-clamp-1">
             {source.documentTitle}
           </span>
-          <span className="block text-xs text-paper-200/85 mt-1.5 line-clamp-3 leading-relaxed">
-            &ldquo;{source.excerpt}&rdquo;
+          <span className="text-xs text-paper-200/85 mt-1.5 line-clamp-2 leading-relaxed">
+            &ldquo;
+            {source.excerpt.length > 130 ? `${source.excerpt.slice(0, 128).trimEnd()}…` : source.excerpt}
+            &rdquo;
           </span>
         </span>
       )}

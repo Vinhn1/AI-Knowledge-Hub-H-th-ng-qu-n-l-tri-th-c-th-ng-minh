@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -12,8 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { notebookService, type NotebookArtifactResult } from '../services/notebookService';
-import { filterAccessibleDocuments } from '../utils/knowledgeEngine';
 import { EmptyState } from '../components/ui/EmptyState';
 import type { NotebookArtifactType } from '../types/entities';
 
@@ -38,12 +38,12 @@ interface GeneratedEntry {
 }
 
 export function NotebooksPage() {
-  const notebooks = useAppStore((s) => s.notebooks);
-  const documents = useAppStore((s) => s.documents);
-  const repositories = useAppStore((s) => s.repositories);
-  const currentUser = useAppStore((s) => s.currentUser);
-  const permissions = useAppStore((s) => s.permissions);
-  const documentContents = useAppStore((s) => s.documentContents);
+  const {
+    notebooks,
+    documents: accessibleDocs,
+    activeWorkspaceId,
+    workspaceCacheVersion,
+  } = useWorkspaceScope();
   const createNotebook = useAppStore((s) => s.createNotebook);
   const deleteNotebook = useAppStore((s) => s.deleteNotebook);
   const toggleDocInNotebook = useAppStore((s) => s.toggleDocInNotebook);
@@ -67,14 +67,17 @@ export function NotebooksPage() {
   const [generating, setGenerating] = useState(false);
   const [entries, setEntries] = useState<GeneratedEntry[]>([]);
 
+  useEffect(() => {
+    setActiveId(notebooks[0]?.id ?? null);
+    setDocPickerOpen(false);
+    setAddingNote(false);
+    setSynthMenuOpen(false);
+    setMoreMenuOpen(false);
+  }, [activeWorkspaceId, workspaceCacheVersion]);
+
   const activeNotebook = useMemo(
     () => (activeId ? notebooks.find((n) => n.id === activeId) ?? null : null),
     [notebooks, activeId]
-  );
-
-  const accessibleDocs = useMemo(
-    () => filterAccessibleDocuments(documents, repositories, currentUser, permissions),
-    [documents, repositories, currentUser, permissions]
   );
 
   const attachedDocs = useMemo(
@@ -139,6 +142,7 @@ export function NotebooksPage() {
     setMoreMenuOpen(false);
     const body = [
       `<h1>${activeNotebook.title}</h1>`,
+      `<p><em>Xuất từ AI Knowledge Hub – Hệ thống quản lý tri thức thông minh</em></p>`,
       `<h2>Nguồn (${attachedDocs.length})</h2><ul>${attachedDocs
         .map((d) => `<li>${d.metadata.documentNumber ?? ''} ${d.title}</li>`)
         .join('')}</ul>`,
@@ -148,14 +152,14 @@ export function NotebooksPage() {
         .join('')}`,
     ].join('');
 
-    const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${activeNotebook.title}</title></head><body>${body}</body></html>`;
+    const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${activeNotebook.title} — AI Knowledge Hub</title></head><body>${body}</body></html>`;
     const blob = new Blob([html], {
       type: format === 'word' ? 'application/msword;charset=utf-8' : 'text/html;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activeNotebook.id}.${format === 'word' ? 'doc' : 'html'}`;
+    a.download = `ai-knowledge-hub-${activeNotebook.id}.${format === 'word' ? 'doc' : 'html'}`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast({ variant: 'success', title: format === 'word' ? 'Đã xuất Word' : 'Đã xuất báo cáo' });

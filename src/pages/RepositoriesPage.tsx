@@ -1,30 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  ArrowRightLeft,
+  BookOpen,
   ChevronLeft,
   Filter,
   FolderPlus,
+  Library,
   Lock,
   MoreHorizontal,
   Pencil,
   Plus,
   Search,
+  Share2,
+  Table2,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useWorkspaceScope } from '../hooks/useWorkspaceScope';
 import { folderService } from '../services/folderService';
-import {
-  explainDocumentAccess,
-  formatFileSize,
-  getRoleCapabilities,
-  normalizeVietnamese,
-} from '../utils/knowledgeEngine';
+import { formatFileSize, normalizeVietnamese } from '../utils/knowledgeEngine';
 import { EmptyState } from '../components/ui/EmptyState';
 import { KhoSubNav } from '../components/ui/ArchivalPrimitives';
 import { UploadDocumentModal } from '../components/modals/UploadDocumentModal';
-import type { Document } from '../types/entities';
+import { ShareRepositoryModal } from '../components/workspace/ShareRepositoryModal';
+import { TransferRepositoryModal } from '../components/workspace/TransferRepositoryModal';
+import type { Document, Repository } from '../types/entities';
 
 function docStatusDot(doc: Document) {
   if (doc.status === 'error') {
@@ -49,18 +53,50 @@ const SPINE_COLORS = [
   'bg-seal-600 dark:bg-seal-400',
 ];
 
+function getFormatSpineStyle(format: Document['format']) {
+  switch (format) {
+    case 'pdf':
+      return {
+        label: 'PDF',
+        spineBg: 'bg-seal-600 dark:bg-seal-700',
+        textOnSpine: 'text-paper-50',
+        dotBg: 'bg-seal-600 dark:bg-seal-400',
+      };
+    case 'docx':
+      return {
+        label: 'Word',
+        spineBg: 'bg-slateink-600 dark:bg-slateink-700',
+        textOnSpine: 'text-paper-50',
+        dotBg: 'bg-slateink-600 dark:bg-slateink-400',
+      };
+    case 'xlsx':
+      return {
+        label: 'Excel',
+        spineBg: 'bg-umber-600 dark:bg-umber-700',
+        textOnSpine: 'text-paper-50',
+        dotBg: 'bg-umber-600 dark:bg-umber-400',
+      };
+    default:
+      return {
+        label: 'TXT',
+        spineBg: 'bg-ink-700 dark:bg-night-700',
+        textOnSpine: 'text-paper-50',
+        dotBg: 'bg-ink-700 dark:bg-night-500',
+      };
+  }
+}
+
 export function RepositoriesPage() {
   const { repoId } = useParams<{ repoId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const urlTopicFilter = searchParams.get('topic') ?? '';
+  const urlUploadTrigger = searchParams.get('upload') === '1';
 
-  const repositories = useAppStore((s) => s.repositories);
-  const folders = useAppStore((s) => s.folders);
-  const documents = useAppStore((s) => s.documents);
-  const permissions = useAppStore((s) => s.permissions);
   const currentUser = useAppStore((s) => s.currentUser);
+  const allDocuments = useAppStore((s) => s.documents);
+  const permissions = useAppStore((s) => s.permissions);
   const addRepository = useAppStore((s) => s.addRepository);
   const renameRepository = useAppStore((s) => s.renameRepository);
   const deleteRepository = useAppStore((s) => s.deleteRepository);
@@ -73,7 +109,18 @@ export function RepositoriesPage() {
   const openAccessTransparencyModal = useAppStore((s) => s.openAccessTransparencyModal);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const caps = getRoleCapabilities(currentUser.role);
+  const {
+    activeWorkspace,
+    activeWorkspaceId,
+    capabilities,
+    repositories: accessibleRepos,
+    folders: workspaceFolders,
+    documents: visibleDocuments,
+    sharedWithMeRepositories,
+    sharedWithMeFolders,
+    sharedWithMeDocuments,
+    wsPath,
+  } = useWorkspaceScope();
 
   const [selectedFolderId, setSelectedFolderId] = useState<string | 'all'>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -97,33 +144,94 @@ export function RepositoriesPage() {
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameFolderName, setRenameFolderName] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareRepo, setShareRepo] = useState<Repository | null>(null);
+  const [transferRepo, setTransferRepo] = useState<Repository | null>(null);
+
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [draggedDocId, setDraggedDocId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'shelf' | 'table'>('shelf');
+  const [hoveredShelfDocId, setHoveredShelfDocId] = useState<string | null>(null);
 
-  const activeRepo = useMemo(
-    () => repositories.find((r) => r.id === repoId),
-    [repositories, repoId]
+  useEffect(() => {
+    if (urlUploadTrigger && capabilities.canUploadDocument) {
+      setUploadOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('upload');
+      setSearchParams(next, { replace: true });
+    }
+  }, [urlUploadTrigger, capabilities.canUploadDocument, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    setSelectedFolderId('all');
+    setSelectedDocIds([]);
+    setMoreOpen(false);
+    setFilterOpen(false);
+  }, [activeWorkspaceId, repoId]);
+
+  const activeOwnedRepo = useMemo(
+    () => accessibleRepos.find((r) => r.id === repoId),
+    [accessibleRepos, repoId]
   );
 
-  const repoFolders = useMemo(
-    () => (activeRepo ? folders.filter((f) => f.repositoryId === activeRepo.id) : []),
-    [folders, activeRepo]
+  const activeSharedEntry = useMemo(
+    () =>
+      !activeOwnedRepo
+        ? sharedWithMeRepositories.find((entry) => entry.repository.id === repoId)
+        : undefined,
+    [activeOwnedRepo, sharedWithMeRepositories, repoId]
   );
 
-  const repoNameMap = useMemo(() => new Map(repositories.map((r) => [r.id, r.name])), [repositories]);
+  const activeSharedRepo = activeSharedEntry?.repository;
+  const activeRepo = activeOwnedRepo ?? activeSharedRepo;
+  const isViewingSharedRepo = Boolean(activeSharedEntry);
 
-  const { visibleDocuments, hiddenDocuments } = useMemo(() => {
-    const visible: Document[] = [];
-    const hidden: Document[] = [];
-    documents.forEach((doc) => {
-      const repo = repositories.find((r) => r.id === doc.repositoryId);
-      const check = explainDocumentAccess(doc, repo, currentUser, permissions);
-      if (check.canView) visible.push(doc);
-      else hidden.push(doc);
-    });
-    return { visibleDocuments: visible, hiddenDocuments: hidden };
-  }, [documents, repositories, currentUser, permissions]);
+  const sharedRepoPerm = activeSharedEntry?.permission ?? null;
+
+  const effectiveCanUpload = isViewingSharedRepo
+    ? Boolean(activeSharedEntry?.canEdit)
+    : capabilities.canUploadDocument;
+  const effectiveCanCreateFolder = isViewingSharedRepo
+    ? Boolean(activeSharedEntry?.canEdit)
+    : capabilities.canCreateRepoOrFolder;
+  const effectiveCanEdit = isViewingSharedRepo
+    ? Boolean(activeSharedEntry?.canEdit)
+    : capabilities.canEditDocument;
+  const effectiveCanDelete = isViewingSharedRepo ? false : capabilities.canDeleteDocument;
+  const effectiveCanShareRepo =
+    !isViewingSharedRepo &&
+    activeWorkspace?.type === 'personal' &&
+    capabilities.canSharePrivateRepo;
+  const effectiveCanTransferRepo =
+    !isViewingSharedRepo && capabilities.canCreateRepoOrFolder;
+
+  const repoFolders = useMemo(() => {
+    if (!activeRepo) return [];
+    const pool = isViewingSharedRepo ? sharedWithMeFolders : workspaceFolders;
+    return pool.filter((f) => f.repositoryId === activeRepo.id);
+  }, [activeRepo, isViewingSharedRepo, sharedWithMeFolders, workspaceFolders]);
+
+  const activeDocumentsPool = isViewingSharedRepo ? sharedWithMeDocuments : visibleDocuments;
+
+  const repoNameMap = useMemo(
+    () =>
+      new Map([
+        ...accessibleRepos.map((r) => [r.id, r.name] as const),
+        ...sharedWithMeRepositories.map((entry) => [entry.repository.id, entry.repository.name] as const),
+      ]),
+    [accessibleRepos, sharedWithMeRepositories]
+  );
+
+  const hiddenWorkspaceDocs = useMemo(() => {
+    if (isViewingSharedRepo) return [];
+    const visibleIds = new Set(visibleDocuments.map((d) => d.id));
+    return allDocuments.filter(
+      (d) =>
+        d.workspaceId === activeWorkspaceId &&
+        !visibleIds.has(d.id) &&
+        (!activeRepo || d.repositoryId === activeRepo.id)
+    );
+  }, [allDocuments, activeWorkspaceId, visibleDocuments, activeRepo, isViewingSharedRepo]);
 
   const topicFilteredDocs = useMemo(() => {
     if (!urlTopicFilter) return [];
@@ -138,7 +246,7 @@ export function RepositoriesPage() {
   const filteredDocs = useMemo(() => {
     if (!activeRepo) return [];
     const norm = normalizeVietnamese(searchTerm);
-    return visibleDocuments
+    return activeDocumentsPool
       .filter((d) => {
         if (d.repositoryId !== activeRepo.id) return false;
         if (selectedFolderId !== 'all') {
@@ -165,7 +273,7 @@ export function RepositoriesPage() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [
     activeRepo,
-    visibleDocuments,
+    activeDocumentsPool,
     selectedFolderId,
     repoFolders,
     formatFilter,
@@ -174,11 +282,6 @@ export function RepositoriesPage() {
     dateTo,
     searchTerm,
   ]);
-
-  const activeRepoHiddenDocs = useMemo(
-    () => (activeRepo ? hiddenDocuments.filter((d) => d.repositoryId === activeRepo.id) : hiddenDocuments),
-    [activeRepo, hiddenDocuments]
-  );
 
   const activeFolder = useMemo(
     () => (selectedFolderId !== 'all' ? repoFolders.find((f) => f.id === selectedFolderId) : undefined),
@@ -193,19 +296,23 @@ export function RepositoriesPage() {
 
   const handleCreateRepo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRepoName.trim()) return;
+    if (!newRepoName.trim() || !activeWorkspaceId) return;
     try {
+      const isPersonal = activeWorkspace?.type === 'personal';
       const repo = await folderService.createRepository({
+        workspaceId: activeWorkspaceId,
         name: newRepoName.trim(),
         code: newRepoCode.trim() || 'KHO',
         description: '',
         ownerId: currentUser.id,
         ownerName: currentUser.fullName,
-        visibility: 'organization',
+        visibility: isPersonal ? 'restricted' : 'organization',
+        visibilityMode: isPersonal ? 'rieng_tu' : 'ca_kgl',
         color: 'umber',
       });
       addRepository(repo);
       const defaultFolder = await folderService.createFolder({
+        workspaceId: activeWorkspaceId,
         repositoryId: repo.id,
         parentId: null,
         name: 'Tài liệu chung',
@@ -215,7 +322,7 @@ export function RepositoriesPage() {
       setNewRepoName('');
       setNewRepoCode('');
       setShowNewRepo(false);
-      pushToast({ variant: 'success', title: `Đã tạo ${repo.name}` });
+      pushToast({ variant: 'success', title: `Đã tạo kho "${repo.name}"` });
     } catch (err) {
       pushToast({
         variant: 'error',
@@ -228,6 +335,7 @@ export function RepositoriesPage() {
     e.preventDefault();
     if (!activeRepo || !newFolderName.trim()) return;
     const folder = await folderService.createFolder({
+      workspaceId: activeRepo.workspaceId,
       repositoryId: activeRepo.id,
       parentId: null,
       name: newFolderName.trim(),
@@ -263,7 +371,7 @@ export function RepositoriesPage() {
     setMoreOpen(false);
     setSelectedFolderId('all');
     setSelectedDocIds([]);
-    navigate('/repositories');
+    navigate(wsPath('kho'));
     pushToast({ variant: 'success', title: `Đã xóa kho ${removedName}` });
   };
 
@@ -288,7 +396,7 @@ export function RepositoriesPage() {
     <div className="max-w-5xl mx-auto px-5 sm:px-8 py-6 space-y-6">
       <KhoSubNav />
 
-      {/* Header Row: Title (<= 4 words) + 1 primary CTA + max 2 secondary */}
+      {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {activeRepo && (
@@ -297,7 +405,7 @@ export function RepositoriesPage() {
               onClick={() => {
                 setSelectedFolderId('all');
                 setSelectedDocIds([]);
-                navigate('/repositories');
+                navigate(wsPath('kho'));
               }}
               aria-label="Quay lại tủ hồ sơ"
               className="p-1.5 -ml-1.5 text-ink-500 hover:text-ink-900 dark:hover:text-paper-100 cursor-pointer"
@@ -305,12 +413,59 @@ export function RepositoriesPage() {
               <ChevronLeft className="w-4 h-4" />
             </button>
           )}
-          <h2 className="font-display text-xl font-semibold text-ink-900 dark:text-paper-100 truncate">
-            {activeRepo ? activeRepo.name : 'Tủ hồ sơ'}
-          </h2>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-xl font-semibold text-ink-900 dark:text-paper-100 truncate">
+                {activeRepo ? activeRepo.name : 'Kho tài liệu'}
+              </h2>
+              {isViewingSharedRepo && (
+                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-[2px] border border-slateink-500/40 text-slateink-700 dark:text-slateink-300 shrink-0">
+                  Được chia sẻ · {sharedRepoPerm?.canEdit ? 'Chỉnh sửa' : 'Chỉ xem'}
+                </span>
+              )}
+            </div>
+            {!activeRepo && (
+              <p className="text-xs text-ink-500 dark:text-night-400">
+                {activeWorkspace?.name} · {accessibleRepos.length} kho tài liệu
+              </p>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 relative">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 relative">
+          {!activeRepo && capabilities.canCreateRepoOrFolder && (
+            <button
+              type="button"
+              onClick={() => setShowNewRepo((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 text-ink-800 dark:text-paper-100 hover:border-ink-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tạo kho
+            </button>
+          )}
+
+          {activeRepo && effectiveCanShareRepo && (
+            <button
+              type="button"
+              onClick={() => setShareRepo(activeRepo)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 text-ink-800 dark:text-paper-100 hover:border-seal-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 text-seal-600 dark:text-seal-400" />
+              Chia sẻ kho
+            </button>
+          )}
+
+          {activeRepo && effectiveCanTransferRepo && (
+            <button
+              type="button"
+              onClick={() => setTransferRepo(activeRepo)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 text-ink-800 dark:text-paper-100 hover:border-slateink-600 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Chuyển / Sao chép
+            </button>
+          )}
+
           {activeRepo && (
             <button
               type="button"
@@ -329,18 +484,18 @@ export function RepositoriesPage() {
             </button>
           )}
 
-          {caps.canUploadDocument && (
+          {effectiveCanUpload && (
             <button
               type="button"
               onClick={() => setUploadOpen(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-medium bg-seal-600 hover:bg-seal-700 dark:bg-seal-500 text-paper-50 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              Tải lên
+              Tải tài liệu lên
             </button>
           )}
 
-          {(caps.canCreateRepoOrFolder || selectedDocIds.length > 0) && (
+          {activeRepo && (effectiveCanCreateFolder || effectiveCanDelete || selectedDocIds.length > 0) && (
             <button
               type="button"
               onClick={() => {
@@ -426,22 +581,9 @@ export function RepositoriesPage() {
           )}
 
           {/* More Menu */}
-          {moreOpen && (
+          {moreOpen && activeRepo && (
             <div className="absolute right-0 top-full mt-2 w-48 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 shadow-lg py-1 z-30 text-xs">
-              {!activeRepo && caps.canCreateRepoOrFolder && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewRepo(true);
-                    setMoreOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink-800 dark:text-paper-200 hover:bg-paper-200/60 dark:hover:bg-night-850 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Tạo kho
-                </button>
-              )}
-              {activeRepo && caps.canCreateRepoOrFolder && (
+              {effectiveCanCreateFolder && (
                 <>
                   <button
                     type="button"
@@ -468,22 +610,24 @@ export function RepositoriesPage() {
                       Đổi tên thư mục
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRenamingRepo(true);
-                      setRenameRepoName(activeRepo.name);
-                      setConfirmDeleteRepo(false);
-                      setMoreOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink-800 dark:text-paper-200 hover:bg-paper-200/60 dark:hover:bg-night-850 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    Đổi tên kho
-                  </button>
+                  {!isViewingSharedRepo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingRepo(true);
+                        setRenameRepoName(activeRepo.name);
+                        setConfirmDeleteRepo(false);
+                        setMoreOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink-800 dark:text-paper-200 hover:bg-paper-200/60 dark:hover:bg-night-850 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Đổi tên kho
+                    </button>
+                  )}
                 </>
               )}
-              {activeRepo && activeFolder && caps.canDeleteDocument && (
+              {activeFolder && effectiveCanDelete && (
                 <button
                   type="button"
                   onClick={handleDeleteActiveFolder}
@@ -493,7 +637,7 @@ export function RepositoriesPage() {
                   Xóa thư mục
                 </button>
               )}
-              {activeRepo && caps.canDeleteDocument && (
+              {effectiveCanDelete && (
                 <button
                   type="button"
                   onClick={() => {
@@ -507,7 +651,7 @@ export function RepositoriesPage() {
                   Xóa kho
                 </button>
               )}
-              {selectedDocIds.length > 0 && caps.canDeleteDocument && (
+              {selectedDocIds.length > 0 && effectiveCanDelete && (
                 <button
                   type="button"
                   onClick={handleDeleteSelected}
@@ -522,7 +666,7 @@ export function RepositoriesPage() {
         </div>
       </div>
 
-      {/* Topic filter banner when navigated from Knowledge Graph */}
+      {/* Topic filter banner */}
       {urlTopicFilter && (
         <div className="py-3 border-y border-paper-300 dark:border-night-800 space-y-3">
           <div className="flex items-center justify-between text-xs">
@@ -581,7 +725,7 @@ export function RepositoriesPage() {
               required
               value={newRepoName}
               onChange={(e) => setNewRepoName(e.target.value)}
-              placeholder="Ví dụ: Pháp chế"
+              placeholder="Ví dụ: Đề cương luận văn"
               className="w-full px-3 py-1.5 rounded bg-paper-100 dark:bg-night-950 border border-paper-300 dark:border-night-700 text-sm"
             />
           </div>
@@ -591,7 +735,7 @@ export function RepositoriesPage() {
               type="text"
               value={newRepoCode}
               onChange={(e) => setNewRepoCode(e.target.value)}
-              placeholder="PC"
+              placeholder="LV"
               className="w-full px-3 py-1.5 rounded bg-paper-100 dark:bg-night-950 border border-paper-300 dark:border-night-700 text-sm font-mono uppercase"
             />
           </div>
@@ -599,7 +743,7 @@ export function RepositoriesPage() {
             type="submit"
             className="px-4 py-1.5 rounded bg-seal-600 text-paper-50 text-xs font-medium cursor-pointer"
           >
-            Tạo
+            Tạo kho
           </button>
           <button
             type="button"
@@ -611,45 +755,161 @@ export function RepositoriesPage() {
         </form>
       )}
 
-      {/* VIEW 1: Tủ hồ sơ / Gáy hồ sơ (Repositories Overview) */}
+      {/* VIEW 1: Danh sách kho trong Không gian hiện tại + Mục "Được chia sẻ với tôi" */}
       {!activeRepo ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {repositories.map((repo, idx) => {
-            const repoDocs = visibleDocuments.filter((d) => d.repositoryId === repo.id);
-            const sizeMb = repoDocs.reduce((sum, d) => sum + d.sizeKb / 1024, 0);
-            const expiredCount = repoDocs.filter((d) => d.legalStatus === 'expired').length;
-            const spineClass = SPINE_COLORS[idx % SPINE_COLORS.length];
+        <div className="space-y-8">
+          {accessibleRepos.length === 0 ? (
+            <EmptyState
+              title="Chưa có kho tài liệu trong không gian này"
+              description={
+                capabilities.canCreateRepoOrFolder
+                  ? 'Hãy tạo kho đầu tiên để bắt đầu tải tài liệu lên.'
+                  : 'Quản trị viên tổ chức chưa tạo kho tài liệu nào.'
+              }
+              action={
+                capabilities.canCreateRepoOrFolder ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewRepo(true)}
+                    className="px-3.5 py-2 rounded-md bg-seal-600 text-paper-50 text-xs font-medium cursor-pointer"
+                  >
+                    Tạo kho đầu tiên
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {accessibleRepos.map((repo, idx) => {
+                const repoDocs = visibleDocuments.filter((d) => d.repositoryId === repo.id);
+                const sizeMb = repoDocs.reduce((sum, d) => sum + d.sizeKb / 1024, 0);
+                const expiredCount = repoDocs.filter((d) => d.legalStatus === 'expired').length;
+                const spineClass = SPINE_COLORS[idx % SPINE_COLORS.length];
 
-            return (
-              <Link
-                key={repo.id}
-                to={`/repositories/${repo.id}`}
-                className="group flex rounded-md overflow-hidden bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 hover:border-ink-600 dark:hover:border-night-500 transition-colors"
-              >
-                {/* Gáy hồ sơ lưu trữ */}
-                <div className={`w-2.5 shrink-0 ${spineClass}`} aria-hidden="true" />
-                <div className="flex-1 p-5 flex flex-col justify-between min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-display text-lg font-semibold text-ink-900 dark:text-paper-100 group-hover:text-seal-600 dark:group-hover:text-seal-400 transition-colors truncate">
-                      {repo.name}
-                    </h3>
-                    <span className="font-mono text-xs text-ink-400 dark:text-night-400 shrink-0">
-                      {repo.code}
-                    </span>
+                return (
+                  <div
+                    key={repo.id}
+                    className="group flex rounded-md overflow-hidden bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 hover:border-ink-600 dark:hover:border-night-500 hover:-translate-y-0.5 hover:shadow-md transition-all"
+                  >
+                    <div className={`w-3 shrink-0 ${spineClass}`} aria-hidden="true" />
+                    <div className="flex-1 p-5 flex flex-col justify-between min-w-0">
+                      <Link to={wsPath(`kho/${repo.id}`)} className="block space-y-3">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h3 className="font-display text-lg font-semibold text-ink-900 dark:text-paper-100 group-hover:text-seal-600 dark:group-hover:text-seal-400 transition-colors truncate">
+                            {repo.name}
+                          </h3>
+                          <span className="font-mono text-xs text-ink-400 dark:text-night-400 shrink-0">
+                            {repo.code}
+                          </span>
+                        </div>
+
+                        <div
+                          className="flex items-end gap-1 h-7 border-b-2 border-paper-300 dark:border-night-700 pb-0.5"
+                          aria-hidden="true"
+                        >
+                          {repoDocs.length === 0 ? (
+                            <span className="text-[11px] text-ink-400 dark:text-night-500">
+                              Kệ đang trống
+                            </span>
+                          ) : (
+                            repoDocs.slice(0, 12).map((d, dIdx) => {
+                              const fmt = getFormatSpineStyle(d.format);
+                              const heights = ['h-5', 'h-6', 'h-4', 'h-6', 'h-5'];
+                              return (
+                                <span
+                                  key={d.id}
+                                  className={`w-2 rounded-t-[1px] ${fmt.spineBg} ${heights[dIdx % heights.length]} opacity-85 group-hover:opacity-100 transition-transform group-hover:-translate-y-0.5`}
+                                />
+                              );
+                            })
+                          )}
+                        </div>
+                      </Link>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-ink-500 dark:text-night-400 font-mono tabular-nums">
+                          {repoDocs.length} văn bản · {sizeMb.toFixed(1)} MB
+                          {expiredCount > 0 && (
+                            <span className="text-seal-600 dark:text-seal-400"> · {expiredCount} hết hạn</span>
+                          )}
+                        </p>
+
+                        <div className="flex items-center gap-1.5">
+                          {effectiveCanShareRepo && (
+                            <button
+                              type="button"
+                              onClick={() => setShareRepo(repo)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border border-paper-300 dark:border-night-700 text-ink-700 dark:text-paper-200 hover:border-seal-600 hover:text-seal-700 dark:hover:text-seal-300 cursor-pointer"
+                            >
+                              <Share2 className="w-3 h-3" />
+                              Chia sẻ
+                            </button>
+                          )}
+                          {effectiveCanTransferRepo && (
+                            <button
+                              type="button"
+                              onClick={() => setTransferRepo(repo)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border border-paper-300 dark:border-night-700 text-ink-700 dark:text-paper-200 hover:border-slateink-600 cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              Chuyển
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-xs text-ink-500 dark:text-night-400 mt-3 font-mono tabular-nums">
-                    {repoDocs.length} văn bản · {sizeMb.toFixed(1)} MB
-                    {expiredCount > 0 && (
-                      <span className="text-seal-600 dark:text-seal-400"> · {expiredCount} hết hạn</span>
-                    )}
-                  </p>
-                </div>
-              </Link>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
+
+          {/* Mục "Được chia sẻ với tôi" — chỉ hiển thị đúng các kho riêng lẻ được chia sẻ trực tiếp */}
+          {sharedWithMeRepositories.length > 0 && (
+            <section className="space-y-3 pt-4 border-t border-paper-300 dark:border-night-800">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-base font-semibold text-ink-900 dark:text-paper-100 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-slateink-700 dark:text-slateink-300" />
+                  Được chia sẻ với tôi ({sharedWithMeRepositories.length})
+                </h3>
+                <span className="text-[11px] text-ink-500 dark:text-night-400">
+                  Chỉ thấy riêng các kho được chia sẻ trực tiếp
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {sharedWithMeRepositories.map((entry) => {
+                  const repo = entry.repository;
+                  const repoDocs = sharedWithMeDocuments.filter((d) => d.repositoryId === repo.id);
+                  return (
+                    <Link
+                      key={repo.id}
+                      to={wsPath(`kho/${repo.id}`)}
+                      className="group flex rounded-md overflow-hidden bg-paper-50 dark:bg-night-900 border border-dashed border-slateink-500/50 hover:border-slateink-700 transition-all"
+                    >
+                      <div className="w-2.5 shrink-0 bg-slateink-600 dark:bg-slateink-400" aria-hidden="true" />
+                      <div className="flex-1 p-4 space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="font-display text-base font-semibold text-ink-900 dark:text-paper-100 group-hover:text-seal-600 truncate">
+                            {repo.name}
+                          </h4>
+                          <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded-[2px] border border-slateink-500/40 text-slateink-700 dark:text-slateink-300 shrink-0">
+                            {entry.canEdit ? 'Chỉnh sửa' : 'Chỉ xem'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-ink-500 dark:text-night-400 truncate">
+                          Chủ kho: {repo.ownerName} · {repoDocs.length} văn bản
+                        </p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       ) : (
-        /* VIEW 2: Bên trong Kho — Bìa hồ sơ có tab + Danh sách sạch */
+        /* VIEW 2: Bên trong Kho */
         <div className="space-y-4">
           {renamingRepo && (
             <form
@@ -729,7 +989,7 @@ export function RepositoriesPage() {
             </form>
           )}
 
-          {/* Folder Tabs (kiểu bìa hồ sơ có tab, hỗ trợ kéo thả tài liệu) */}
+          {/* Folder Tabs */}
           <div className="flex items-end gap-1 border-b border-paper-300 dark:border-night-800 overflow-x-auto pt-1">
             <button
               type="button"
@@ -760,7 +1020,7 @@ export function RepositoriesPage() {
                     onDrop={(e) => {
                       e.preventDefault();
                       setDragOverFolderId(null);
-                      if (draggedDocId) {
+                      if (draggedDocId && effectiveCanEdit) {
                         moveDocumentToFolder(draggedDocId, folder.id);
                         setDraggedDocId(null);
                         pushToast({ variant: 'success', title: `Đã chuyển vào ${folder.name}` });
@@ -799,59 +1059,235 @@ export function RepositoriesPage() {
             )}
           </div>
 
-          {/* Search inside repo */}
-          <div className="relative max-w-sm">
-            <Search className="w-3.5 h-3.5 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm tên hoặc số hiệu..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 text-ink-900 dark:text-paper-100 focus:outline-none focus:border-ink-600"
-            />
-          </div>
+          {/* Search + View mode */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Tìm tên hoặc số hiệu..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-700 text-ink-900 dark:text-paper-100 focus:outline-none focus:border-ink-600"
+              />
+            </div>
 
-          {/* Clean Archival Table: Tên, Loại, Trạng thái (chấm màu), Ngày */}
-          {filteredDocs.length === 0 ? (
-            <EmptyState
-              title="Chưa có văn bản khớp bộ lọc"
-              action={
+            <div className="flex items-center gap-3">
+              {viewMode === 'shelf' && (
+                <div className="hidden md:flex items-center gap-3 text-[11px] font-mono text-ink-500 dark:text-night-400">
+                  {(['pdf', 'docx', 'xlsx', 'txt'] as const).map((fmt) => {
+                    const style = getFormatSpineStyle(fmt);
+                    return (
+                      <span key={fmt} className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-[1px] ${style.dotBg}`} />
+                        {style.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div
+                role="group"
+                aria-label="Chế độ hiển thị tài liệu"
+                className="inline-flex rounded-md border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 p-0.5 text-xs"
+              >
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchTerm('');
-                    setFormatFilter('all');
-                    setLegalFilter('all');
-                    setDateFrom('');
-                    setDateTo('');
-                    setSelectedFolderId('all');
-                  }}
-                  className="text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
+                  onClick={() => setViewMode('shelf')}
+                  aria-pressed={viewMode === 'shelf'}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'shelf'
+                      ? 'bg-ink-900 text-paper-50 dark:bg-paper-100 dark:text-night-950 font-medium'
+                      : 'text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100'
+                  }`}
                 >
-                  Hiện tất cả
+                  <Library className="w-3.5 h-3.5" />
+                  Kệ hồ sơ
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  aria-pressed={viewMode === 'table'}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'table'
+                      ? 'bg-ink-900 text-paper-50 dark:bg-paper-100 dark:text-night-950 font-medium'
+                      : 'text-ink-600 dark:text-night-400 hover:text-ink-900 dark:hover:text-paper-100'
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" />
+                  Bảng
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Empty State / Shelf / Table */}
+          {filteredDocs.length === 0 ? (
+            <EmptyState
+              title="Kho hiện chưa có văn bản khớp"
+              description={
+                effectiveCanUpload
+                  ? 'Hãy tải tệp PDF, Word, Excel hoặc TXT lên để AI lập chỉ mục ngay.'
+                  : 'Thử đặt lại bộ lọc hoặc chọn thư mục khác.'
+              }
+              action={
+                effectiveCanUpload ? (
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen(true)}
+                    className="px-3.5 py-2 rounded-md bg-seal-600 text-paper-50 text-xs font-medium cursor-pointer"
+                  >
+                    Tải tài liệu lên
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setFormatFilter('all');
+                      setLegalFilter('all');
+                      setDateFrom('');
+                      setDateTo('');
+                      setSelectedFolderId('all');
+                    }}
+                    className="text-xs font-medium text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
+                  >
+                    Hiện tất cả
+                  </button>
+                )
               }
             />
+          ) : viewMode === 'shelf' ? (
+            <div className="space-y-4">
+              {(() => {
+                const previewDoc =
+                  filteredDocs.find((d) => d.id === hoveredShelfDocId) ?? filteredDocs[0];
+                const st = previewDoc ? docStatusDot(previewDoc) : null;
+                return previewDoc ? (
+                  <div className="px-4 py-2.5 rounded-md bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 flex items-center justify-between gap-3 text-xs min-h-[44px]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BookOpen className="w-3.5 h-3.5 text-seal-600 dark:text-seal-400 shrink-0" />
+                      <span className="font-mono text-[11px] font-semibold text-ink-800 dark:text-paper-200 shrink-0">
+                        {previewDoc.metadata.documentNumber ?? previewDoc.format.toUpperCase()}
+                      </span>
+                      <span className="text-ink-400 shrink-0">·</span>
+                      <p className="text-ink-600 dark:text-night-300 truncate">
+                        {previewDoc.metadata.summaryShort || previewDoc.title}
+                      </p>
+                    </div>
+                    {st && (
+                      <span className={`hidden sm:inline-flex items-center gap-1.5 shrink-0 ${st.text}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                        {st.label}
+                      </span>
+                    )}
+                  </div>
+                ) : null;
+              })()}
+
+              <div className="space-y-6">
+                {Array.from({ length: Math.ceil(filteredDocs.length / 5) }, (_, rowIdx) => {
+                  const rowDocs = filteredDocs.slice(rowIdx * 5, rowIdx * 5 + 5);
+                  return (
+                    <div key={rowIdx} className="pt-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 items-end px-2 sm:px-3">
+                        {rowDocs.map((doc) => {
+                          const fmt = getFormatSpineStyle(doc.format);
+                          const st = docStatusDot(doc);
+                          const isExpired = doc.legalStatus === 'expired';
+                          const isHovered = hoveredShelfDocId === doc.id;
+                          return (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              draggable={effectiveCanEdit}
+                              onDragStart={() => setDraggedDocId(doc.id)}
+                              onMouseEnter={() => setHoveredShelfDocId(doc.id)}
+                              onFocus={() => setHoveredShelfDocId(doc.id)}
+                              onClick={() => openDocumentPreview(doc.id, 1)}
+                              className={`group relative text-left flex rounded-t-md rounded-b-[2px] overflow-hidden border border-paper-300 dark:border-night-700 bg-paper-50 dark:bg-night-900 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-seal-600 ${
+                                isHovered
+                                  ? '-translate-y-2.5 shadow-lg border-ink-600/70 dark:border-night-500'
+                                  : 'hover:-translate-y-2.5 hover:shadow-lg'
+                              }`}
+                              style={{ minHeight: `${Math.min(198, Math.max(158, 148 + (doc.pageCount % 4) * 12))}px` }}
+                            >
+                              <div
+                                className={`w-6 shrink-0 flex flex-col items-center justify-between py-2.5 ${fmt.spineBg} ${fmt.textOnSpine}`}
+                              >
+                                <span className="font-mono text-[9px] font-bold tracking-wider uppercase [writing-mode:vertical-rl] rotate-180">
+                                  {fmt.label}
+                                </span>
+                                <span className="w-1.5 h-1.5 rounded-full bg-paper-50/70" aria-hidden="true" />
+                              </div>
+
+                              <div className="flex-1 p-3 flex flex-col justify-between min-w-0">
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-mono text-[10px] text-ink-500 dark:text-night-400 truncate">
+                                      {doc.metadata.documentNumber ?? doc.version}
+                                    </span>
+                                    {isExpired && (
+                                      <span className="font-mono text-[8.5px] uppercase text-seal-600 dark:text-seal-400 border border-dashed border-seal-600/60 px-1 rounded-[2px] shrink-0">
+                                        Hết
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-display text-[13px] font-semibold text-ink-900 dark:text-paper-100 group-hover:text-seal-700 dark:group-hover:text-seal-300 line-clamp-3 leading-snug">
+                                    {doc.title}
+                                  </p>
+                                </div>
+
+                                <div className="pt-2 border-t border-paper-200 dark:border-night-800 space-y-1">
+                                  <p className="text-[11px] text-ink-500 dark:text-night-400 line-clamp-1">
+                                    {doc.metadata.summaryShort}
+                                  </p>
+                                  <div className="flex items-center justify-between text-[10px] font-mono text-ink-400 dark:text-night-500">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                                      {doc.pageCount} tr.
+                                    </span>
+                                    <span>{doc.updatedAt.slice(0, 7)}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        aria-hidden="true"
+                        className="h-2.5 rounded-sm bg-gradient-to-b from-umber-200 via-umber-300/80 to-umber-400/70 dark:from-night-800 dark:via-night-850 dark:to-night-950 border-t border-umber-400/50 dark:border-night-700 shadow-sm"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
             <div className="overflow-x-auto bg-paper-50 dark:bg-night-900 border border-paper-300 dark:border-night-800 rounded-md">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-paper-300 dark:border-night-800 text-xs text-ink-500 dark:text-night-400">
-                    <th className="py-2.5 pl-4 pr-2 w-8">
-                      <input
-                        type="checkbox"
-                        aria-label="Chọn tất cả"
-                        checked={
-                          filteredDocs.length > 0 &&
-                          selectedDocIds.length === filteredDocs.length
-                        }
-                        onChange={(e) =>
-                          setSelectedDocIds(e.target.checked ? filteredDocs.map((d) => d.id) : [])
-                        }
-                        className="accent-seal-600"
-                      />
-                    </th>
-                    <th className="py-2.5 pr-4 font-medium">Văn bản</th>
+                    {effectiveCanDelete && (
+                      <th className="py-2.5 pl-4 pr-2 w-8">
+                        <input
+                          type="checkbox"
+                          aria-label="Chọn tất cả"
+                          checked={
+                            filteredDocs.length > 0 &&
+                            selectedDocIds.length === filteredDocs.length
+                          }
+                          onChange={(e) =>
+                            setSelectedDocIds(e.target.checked ? filteredDocs.map((d) => d.id) : [])
+                          }
+                          className="accent-seal-600"
+                        />
+                      </th>
+                    )}
+                    <th className={`py-2.5 pr-4 font-medium ${effectiveCanDelete ? '' : 'pl-4'}`}>Văn bản</th>
                     <th className="py-2.5 pr-4 font-medium w-20">Loại</th>
                     <th className="py-2.5 pr-4 font-medium w-28">Trạng thái</th>
                     <th className="py-2.5 pr-4 font-medium text-right w-28">Ngày</th>
@@ -864,26 +1300,28 @@ export function RepositoriesPage() {
                     return (
                       <tr
                         key={doc.id}
-                        draggable={caps.canEditDocument}
+                        draggable={effectiveCanEdit}
                         onDragStart={() => setDraggedDocId(doc.id)}
                         className="hover:bg-paper-200/45 dark:hover:bg-night-850/60 transition-colors"
                       >
-                        <td className="py-3 pl-4 pr-2 align-middle">
-                          <input
-                            type="checkbox"
-                            aria-label={`Chọn ${doc.title}`}
-                            checked={checked}
-                            onChange={(e) =>
-                              setSelectedDocIds((prev) =>
-                                e.target.checked
-                                  ? [...prev, doc.id]
-                                  : prev.filter((id) => id !== doc.id)
-                              )
-                            }
-                            className="accent-seal-600"
-                          />
-                        </td>
-                        <td className="py-3 pr-4">
+                        {effectiveCanDelete && (
+                          <td className="py-3 pl-4 pr-2 align-middle">
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn ${doc.title}`}
+                              checked={checked}
+                              onChange={(e) =>
+                                setSelectedDocIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, doc.id]
+                                    : prev.filter((id) => id !== doc.id)
+                                )
+                              }
+                              className="accent-seal-600"
+                            />
+                          </td>
+                        )}
+                        <td className={`py-3 pr-4 ${effectiveCanDelete ? '' : 'pl-4'}`}>
                           <button
                             type="button"
                             onClick={() => openDocumentPreview(doc.id, 1)}
@@ -917,16 +1355,15 @@ export function RepositoriesPage() {
             </div>
           )}
 
-          {/* Subtle RBAC Transparency line for restricted docs */}
-          {activeRepoHiddenDocs.length > 0 && (
+          {hiddenWorkspaceDocs.length > 0 && (
             <div className="flex items-center justify-between py-2 text-xs text-ink-500 dark:text-night-400">
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" />
-                {activeRepoHiddenDocs.length} văn bản hạn chế không hiển thị với vai trò hiện tại.
+                {hiddenWorkspaceDocs.length} văn bản hạn chế không hiển thị với vai trò hiện tại.
               </span>
               <button
                 type="button"
-                onClick={() => openAccessTransparencyModal(activeRepoHiddenDocs[0].id)}
+                onClick={() => openAccessTransparencyModal(hiddenWorkspaceDocs[0].id)}
                 className="text-seal-600 dark:text-seal-400 hover:underline cursor-pointer"
               >
                 Xem lý do
@@ -940,6 +1377,16 @@ export function RepositoriesPage() {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         defaultRepositoryId={activeRepo?.id}
+      />
+
+      <ShareRepositoryModal
+        repository={shareRepo}
+        onClose={() => setShareRepo(null)}
+      />
+
+      <TransferRepositoryModal
+        repository={transferRepo}
+        onClose={() => setTransferRepo(null)}
       />
     </div>
   );

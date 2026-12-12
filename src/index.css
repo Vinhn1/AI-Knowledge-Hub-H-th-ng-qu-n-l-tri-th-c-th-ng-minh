@@ -6,7 +6,7 @@
   --font-display: "Source Serif 4", Georgia, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Ấn Thư — Giấy lưu trữ ấm (Light) */
+  /* AI Knowledge Hub — Giấy lưu trữ ấm (Light) */
   --color-paper-50: #fcfbf8;
   --color-paper-100: #f6f2ea;
   --color-paper-200: #ede7db;
@@ -87,13 +87,92 @@
   }
 }
 
+/* Họa tiết vân giấy công văn mờ rất nhẹ cho nền chính */
+.archival-paper-bg {
+  background-color: #f6f2ea;
+  background-image:
+    radial-gradient(rgba(111, 103, 92, 0.08) 0.75px, transparent 0.75px),
+    linear-gradient(180deg, rgba(252, 251, 248, 0.55) 0%, rgba(237, 231, 219, 0.25) 100%);
+  background-size: 20px 20px, 100% 100%;
+}
+
+.dark .archival-paper-bg {
+  background-color: #161513;
+  background-image:
+    radial-gradient(rgba(191, 183, 170, 0.055) 0.75px, transparent 0.75px),
+    linear-gradient(180deg, rgba(30, 28, 25, 0.45) 0%, rgba(22, 21, 19, 0.85) 100%);
+  background-size: 22px 22px, 100% 100%;
+}
+
+/* Đổ bóng phân lớp kiểu xấp giấy công văn thật */
+.paper-sheet-shadow {
+  box-shadow:
+    0 1px 2px rgba(28, 26, 23, 0.06),
+    0 6px 18px -6px rgba(28, 26, 23, 0.09),
+    0 4px 0 -2px #fcfbf8,
+    0 4px 0 -1px rgba(203, 194, 177, 0.85),
+    0 8px 0 -4px #f6f2ea,
+    0 8px 0 -3px rgba(203, 194, 177, 0.65);
+}
+
+.dark .paper-sheet-shadow {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    0 10px 24px -8px rgba(0, 0, 0, 0.5),
+    0 4px 0 -2px #1e1c19,
+    0 4px 0 -1px rgba(64, 59, 52, 0.9),
+    0 8px 0 -4px #161513,
+    0 8px 0 -3px rgba(64, 59, 52, 0.6);
+}
+
+/* Đường kẻ đôi công văn cổ điển */
+.archival-double-rule {
+  position: relative;
+  border-bottom: 1.5px solid rgba(58, 53, 47, 0.28);
+  padding-bottom: 0.75rem;
+}
+
+.archival-double-rule::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1px;
+  background: rgba(58, 53, 47, 0.14);
+}
+
+.dark .archival-double-rule {
+  border-bottom-color: rgba(191, 183, 170, 0.24);
+}
+
+.dark .archival-double-rule::after {
+  background: rgba(191, 183, 170, 0.1);
+}
+
+/* Chữ cái đầu thả kiểu ấn phẩm lưu trữ */
+.editorial-dropcap::first-letter {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 2.3em;
+  line-height: 0.85;
+  float: left;
+  padding-right: 0.22em;
+  padding-top: 0.08em;
+  color: #b2241d;
+}
+
+.dark .editorial-dropcap::first-letter {
+  color: #d96259;
+}
+
 /* Bút dạ quang vàng trên giấy lưu trữ */
 .paper-highlight {
   background: linear-gradient(
     102deg,
     rgba(244, 214, 118, 0.34) 0%,
-    rgba(248, 224, 134, 0.62) 48%,
-    rgba(244, 214, 118, 0.38) 100%
+    rgba(248, 224, 134, 0.66) 48%,
+    rgba(244, 214, 118, 0.4) 100%
   );
   border-radius: 2px;
   box-decoration-break: clone;
@@ -103,21 +182,21 @@
 .dark .paper-highlight {
   background: linear-gradient(
     102deg,
-    rgba(212, 166, 58, 0.22) 0%,
-    rgba(218, 174, 68, 0.32) 50%,
-    rgba(212, 166, 58, 0.2) 100%
+    rgba(212, 166, 58, 0.24) 0%,
+    rgba(218, 174, 68, 0.36) 50%,
+    rgba(212, 166, 58, 0.22) 100%
   );
 }
 
-/* Hiệu ứng đóng dấu mộc nhẹ nhàng, có chủ đích */
+/* Hiệu ứng đóng dấu mộc đỏ son khi bấm Hỏi hoặc xuất hiện trích dẫn */
 @keyframes stampPress {
   0% {
     opacity: 0;
-    transform: scale(1.24) rotate(-6deg);
+    transform: scale(1.32) rotate(-7deg);
   }
   65% {
     opacity: 1;
-    transform: scale(0.96) rotate(-1deg);
+    transform: scale(0.95) rotate(-1deg);
   }
   100% {
     opacity: 1;
@@ -126,7 +205,22 @@
 }
 
 .animate-stamp {
-  animation: stampPress 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stampPress 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sealImpact {
+  0% {
+    opacity: 0;
+    transform: scale(1.15) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
+.animate-seal-impact {
+  animation: sealImpact 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Hiệu ứng highlight quét nhẹ trên dòng nguồn */
@@ -141,7 +235,48 @@
 
 .animate-highlight-sweep {
   background-repeat: no-repeat;
-  animation: highlightSweep 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: highlightSweep 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hoạt cảnh lật trang hồ sơ & gạch bút đánh dấu khi AI đang tra cứu */
+@keyframes archivalPageFlip {
+  0%, 100% {
+    transform: rotateY(0deg);
+    opacity: 0.92;
+  }
+  45% {
+    transform: rotateY(-135deg);
+    opacity: 0.7;
+  }
+  55% {
+    transform: rotateY(-150deg);
+    opacity: 0.5;
+  }
+}
+
+@keyframes markerGlide {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.25;
+  }
+}
+
+.animate-page-flip {
+  transform-origin: left center;
+  animation: archivalPageFlip 1.4s ease-in-out infinite;
+}
+
+.animate-marker-glide {
+  transform-origin: left center;
+  animation: markerGlide 1.4s ease-in-out infinite;
 }
 
 /* Thanh cuộn mảnh kiểu hồ sơ */
@@ -171,13 +306,211 @@
   background: rgba(217, 98, 89, 0.55);
 }
 
+/* Rung nhẹ 1 lần cho ô nhập lỗi */
+@keyframes inputShakeX {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+.animate-shake-x {
+  animation: inputShakeX 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) 1 both;
+}
+
+/* Dấu mộc tròn xoay chậm */
+@keyframes slowSealSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-seal-spin {
+  animation: slowSealSpin 30s linear infinite;
+}
+
+.animate-seal-spin-slow {
+  animation: slowSealSpin 40s linear infinite;
+}
+
+/* Dải marquee chạy chậm (>= 40s/vòng), tạm dừng khi rê chuột */
+@keyframes archivalMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: archivalMarquee 44s linear infinite;
+}
+
+.marquee-wrapper:hover .animate-marquee,
+.marquee-wrapper:focus-within .animate-marquee {
+  animation-play-state: paused;
+}
+
+/* Tia quét OCR đỏ son mảnh (chỉ biến đổi transform + opacity) */
+@keyframes ocrLaserSweepGpu {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.25;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(0, 156px, 0);
+    opacity: 0.25;
+  }
+}
+
+@keyframes ocrLaserSweepSmGpu {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.25;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 26px, 0);
+    opacity: 0.25;
+  }
+}
+
+.animate-ocr-scan {
+  animation: ocrLaserSweepGpu 3.2s ease-in-out infinite alternate;
+}
+
+.animate-ocr-scan-sm {
+  animation: ocrLaserSweepSmGpu 3s ease-in-out infinite alternate;
+}
+
+/* Rung chuông thông báo 1 lần (±8 độ, 500ms) + nảy chấm đỏ khi có thông báo mới */
+@keyframes bellRingOnce {
+  0% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(8deg);
+  }
+  38% {
+    transform: rotate(-8deg);
+  }
+  58% {
+    transform: rotate(6deg);
+  }
+  76% {
+    transform: rotate(-4deg);
+  }
+  90% {
+    transform: rotate(2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes badgePopOnce {
+  0% {
+    transform: scale(0.75);
+  }
+  55% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-bell-ring {
+  transform-origin: top center;
+  animation: bellRingOnce 500ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+
+.animate-badge-pop {
+  animation: badgePopOnce 340ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+
+/* Thanh cuộn mảnh trong thẻ thông báo: ẩn khi đứng yên, hiện nhẹ khi rê chuột */
+.notif-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.notif-scroll:hover {
+  scrollbar-color: rgba(111, 103, 92, 0.32) transparent;
+}
+
+.dark .notif-scroll:hover {
+  scrollbar-color: rgba(191, 183, 170, 0.28) transparent;
+}
+
+.notif-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.notif-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.notif-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(111, 103, 92, 0.32);
+}
+
+.dark .notif-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(191, 183, 170, 0.28);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .animate-marquee,
+  .animate-seal-spin,
+  .animate-seal-spin-slow,
+  .animate-ocr-scan,
+  .animate-ocr-scan-sm,
+  .animate-page-flip,
+  .animate-marker-glide,
+  .animate-seal-impact,
+  .animate-stamp,
+  .animate-highlight-sweep,
+  .animate-bell-ring,
+  .animate-badge-pop {
+    animation: none !important;
+  }
+
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    transition-duration: 150ms !important;
   }
 }

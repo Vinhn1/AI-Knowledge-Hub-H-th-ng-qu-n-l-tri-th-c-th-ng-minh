@@ -1,13 +1,32 @@
-// 10 thực thể lõi khớp với thiết kế CSDL trong tài liệu đề tài AI Knowledge Hub:
-// NGUOI_DUNG, TO_CHUC, KHO_TAI_LIEU, THU_MUC, TAI_LIEU,
+// 10 thực thể lõi khớp với thiết kế CSDL trong tài liệu đề tài AI Knowledge Hub,
+// mở rộng TO_CHUC thành mô hình KHÔNG GIAN LÀM VIỆC (KHONG_GIAN_LAM_VIEC, THANH_VIEN_KGLV, LOI_MOI):
+// NGUOI_DUNG, KHONG_GIAN_LAM_VIEC, THANH_VIEN_KGLV, LOI_MOI, KHO_TAI_LIEU, THU_MUC, TAI_LIEU,
 // NOI_DUNG_TAI_LIEU, DOAN_VAN_BAN, LICH_SU_TRA_CUU, NGUON_TRA_LOI, PHAN_QUYEN
-// Mở rộng lớp Pháp quy Việt Nam, Kiểm chứng nguồn, Sổ tay tri thức, Đồ thị tri thức và Phòng kiểm thử AI.
 
 export type UserRole =
-  | 'system_admin' // Quản trị hệ thống
-  | 'org_admin'    // Quản trị tổ chức
+  | 'system_admin' // Quản trị hệ thống (cấp nền tảng)
+  | 'org_admin'    // Quản trị tổ chức / Quản lý kho
   | 'editor'       // Biên tập viên
-  | 'viewer';      // Người xem
+  | 'viewer'       // Thành viên (người dùng thường)
+  | 'guest';       // Khách (chỉ xem công khai)
+
+/** Vai trò gắn với từng Không gian làm việc (THANH_VIEN_KGLV.vaiTro) */
+export type WorkspaceRole =
+  | 'owner'   // Chủ sở hữu
+  | 'admin'   // Quản trị
+  | 'editor'  // Biên tập viên
+  | 'member'  // Thành viên
+  | 'guest';  // Khách (chỉ xem)
+
+export type WorkspaceType = 'personal' | 'organization';
+
+export type OrganizationCategory = 'school' | 'company' | 'agency' | 'research' | 'other';
+
+export type WorkspaceMemberStatus = 'active' | 'pending' | 'locked';
+
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'expired';
+
+export type RepositoryVisibilityMode = 'rieng_tu' | 'ca_kgl' | 'chia_se_chon_loc';
 
 export type AccountStatus = 'active' | 'locked' | 'pending';
 
@@ -67,6 +86,12 @@ export interface User {
   fullName: string;
   email: string;
   role: UserRole;
+  /** Quản trị cấp nền tảng (duyệt tài khoản, khóa người dùng, thống kê chung) — tách riêng khỏi vai trò KGLV */
+  isPlatformAdmin?: boolean;
+  /** kgMacDinhId: Không gian cá nhân tự động tạo khi đăng ký */
+  defaultWorkspaceId?: string;
+  /** kgDangChonId: Không gian làm việc gần nhất */
+  activeWorkspaceId?: string;
   organizationId: string;
   department: string;
   position: string;
@@ -79,7 +104,65 @@ export interface User {
   lastActiveAt: string;
 }
 
-/** Bảng 2: TO_CHUC */
+/** Bảng 2 (mở rộng từ TO_CHUC): KHONG_GIAN_LAM_VIEC */
+export interface Workspace {
+  id: string;
+  name: string;
+  type: WorkspaceType;
+  orgCategory?: OrganizationCategory;
+  ownerId: string;
+  code: string;
+  /** Màu nhận diện (tailwind key hoặc hex): 'amber' | 'seal' | 'slateink' | 'umber' | 'emerald' | 'indigo' */
+  accentColor: string;
+  logoInitials?: string;
+  createdAt: string;
+  /** Hạn mức lưu trữ thực tế (MB) */
+  storageQuotaMb: number;
+  /** Hạn mức số lượng tài liệu */
+  maxDocuments: number;
+  plan: 'mien_phi' | 'to_chuc';
+  /** Chế độ hiển thị mặc định cho kho tạo mới trong tổ chức */
+  defaultRepoVisibility?: RepositoryVisibilityMode;
+  description?: string;
+}
+
+/** Bảng 2b: THANH_VIEN_KGLV */
+export interface WorkspaceMember {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  role: WorkspaceRole;
+  joinedAt: string;
+  status: WorkspaceMemberStatus;
+}
+
+/** Bảng 2c: LOI_MOI */
+export interface WorkspaceInvitation {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  email: string;
+  role: WorkspaceRole;
+  token: string;
+  expiresAt: string;
+  status: InvitationStatus;
+  invitedById: string;
+  invitedByName: string;
+  createdAt: string;
+}
+
+/** Yêu cầu xin tham gia KGLV từ người chưa là thành viên */
+export interface WorkspaceJoinRequest {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+/** Bảng cũ tương thích: TO_CHUC */
 export interface Organization {
   id: string;
   name: string;
@@ -94,16 +177,22 @@ export interface Organization {
 /** Bảng 3: KHO_TAI_LIEU */
 export interface Repository {
   id: string;
+  /** kgId bắt buộc — thuộc một Không gian làm việc */
+  workspaceId: string;
   organizationId: string;
   name: string;
   code: string;
   description: string;
+  /** nguoiTaoId */
+  createdById?: string;
   ownerId: string;
   ownerName: string;
   color: string;
   documentCount: number;
   storageSizeMb: number;
   visibility: 'organization' | 'restricted' | 'private';
+  /** cheDoHienThi theo đề cương: rieng_tu | ca_kgl | chia_se_chon_loc */
+  visibilityMode?: RepositoryVisibilityMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +200,7 @@ export interface Repository {
 /** Bảng 4: THU_MUC */
 export interface Folder {
   id: string;
+  workspaceId?: string;
   repositoryId: string;
   parentId: string | null;
   name: string;
@@ -156,6 +246,7 @@ export interface OcrReviewBlock {
 /** Bảng 5: TAI_LIEU */
 export interface Document {
   id: string;
+  workspaceId?: string;
   repositoryId: string;
   folderId: string;
   title: string;
@@ -198,7 +289,7 @@ export interface DocumentContent {
   id: string;
   documentId: string;
   extractedAt: string;
-  extractorEngine: 'PyMuPDF' | 'python-docx' | 'openpyxl' | 'PaddleOCR';
+  extractorEngine: 'PyMuPDF' | 'python-docx' | 'openpyxl' | 'PaddleOCR' | 'PlainText';
   totalChars: number;
   headings: string[];
   pages: PageContent[];
@@ -207,6 +298,7 @@ export interface DocumentContent {
 /** Bảng 7: DOAN_VAN_BAN */
 export interface Chunk {
   id: string;
+  workspaceId?: string;
   documentId: string;
   chunkIndex: number;
   pageNumber: number;
@@ -238,6 +330,7 @@ export interface AnswerSource {
 /** Bảng 8: LICH_SU_TRA_CUU */
 export interface QueryHistory {
   id: string;
+  workspaceId?: string;
   userId: string;
   userName: string;
   conversationId: string;
@@ -256,11 +349,13 @@ export interface QueryHistory {
 /** Bảng 10: PHAN_QUYEN */
 export interface Permission {
   id: string;
+  workspaceId?: string;
   targetType: 'repository' | 'folder' | 'document';
   targetId: string;
   targetName: string;
   subjectType: 'user' | 'group' | 'organization';
   subjectId: string;
+  subjectEmail?: string;
   subjectName: string;
   canView: boolean;
   canEdit: boolean;
@@ -294,6 +389,8 @@ export interface ChatMessage {
 
 export interface ChatConversation {
   id: string;
+  workspaceId?: string;
+  ownerUserId?: string;
   title: string;
   scopes: ChatScopeItem[];
   messages: ChatMessage[];
@@ -322,9 +419,20 @@ export interface SavedSearch {
 
 export interface ActivityLog {
   id: string;
+  workspaceId?: string;
   userId: string;
   userName: string;
-  action: 'upload' | 'update' | 'delete' | 'query' | 'permission' | 'login' | 'retry_pipeline';
+  action:
+    | 'upload'
+    | 'update'
+    | 'delete'
+    | 'query'
+    | 'permission'
+    | 'login'
+    | 'retry_pipeline'
+    | 'workspace_invite'
+    | 'workspace_member'
+    | 'workspace_transfer';
   targetName: string;
   details: string;
   timestamp: string;
@@ -343,14 +451,81 @@ export interface SystemSettings {
   strictGrounding: boolean;
 }
 
+export type NotificationType =
+  | 'xu_ly_xong'
+  | 'xu_ly_loi'
+  | 'cap_nhat_phien_ban'
+  | 'goi_y_phan_loai'
+  | 'loi_moi'
+  | 'chia_se_kho'
+  | 'doi_vai_tro'
+  | 'he_thong';
+
+export type NotificationActionStatus = 'cho' | 'da_chap_nhan' | 'da_tu_choi';
+
+export type NotificationTargetType =
+  | 'document'
+  | 'repository'
+  | 'invitation'
+  | 'join_request'
+  | 'user'
+  | 'workspace'
+  | 'system';
+
+export interface NotificationTarget {
+  type: NotificationTargetType;
+  id: string;
+  secondaryId?: string;
+  label?: string;
+}
+
 export interface NotificationItem {
   id: string;
-  title: string;
-  message: string;
-  type: 'success' | 'warning' | 'info' | 'error';
-  read: boolean;
-  createdAt: string;
-  link?: string;
+  loai: NotificationType;
+  tieuDe: string;
+  moTa: string;
+  /** ID Không gian làm việc chứa thông báo (rỗng nếu là thông báo toàn hệ thống) */
+  kgId: string;
+  doiTuong?: NotificationTarget;
+  /** ID người nhận (NGUOI_DUNG.id) */
+  nguoiNhanId: string;
+  daDoc: boolean;
+  /** ISO timestamp */
+  thoiGian: string;
+  /** Trạng thái xử lý với lời mời / yêu cầu duyệt */
+  trangThaiHanhDong?: NotificationActionStatus;
+  /** Đánh dấu dữ liệu mẫu ban đầu */
+  isSample?: boolean;
+  /** Chỉ dành cho quản trị / chủ sở hữu */
+  adminOnly?: boolean;
+}
+
+export interface NotificationPreferences {
+  xu_ly_xong: boolean;
+  xu_ly_loi: boolean;
+  cap_nhat_phien_ban: boolean;
+  goi_y_phan_loai: boolean;
+  loi_moi_thanh_vien: boolean;
+  email_enabled: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  xu_ly_xong: true,
+  xu_ly_loi: true,
+  cap_nhat_phien_ban: true,
+  goi_y_phan_loai: true,
+  loi_moi_thanh_vien: true,
+  email_enabled: false,
+};
+
+export interface NotificationToastItem {
+  id: string;
+  notificationId: string;
+  loai: NotificationType;
+  tieuDe: string;
+  moTa: string;
+  kgId: string;
+  createdAt: number;
 }
 
 export interface ToastMessage {
@@ -388,6 +563,8 @@ export interface NotebookNote {
 
 export interface Notebook {
   id: string;
+  workspaceId?: string;
+  ownerUserId?: string;
   title: string;
   description: string;
   topicTag: string;

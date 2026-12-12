@@ -4,13 +4,16 @@ import { useAppStore } from '../../store/useAppStore';
 
 export function ToastContainer() {
   const toasts = useAppStore((s) => s.toasts);
+  const hasNotifToasts = useAppStore((s) => s.notificationToasts.length > 0);
   const dismissToast = useAppStore((s) => s.dismissToast);
 
   return (
     <div
       aria-live="polite"
-      aria-label="Thông báo"
-      className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-xs w-[calc(100vw-2.5rem)] pointer-events-none"
+      aria-label="Phản hồi thao tác"
+      className={`fixed ${
+        hasNotifToasts ? 'bottom-5 left-5 sm:left-auto sm:right-[372px]' : 'bottom-5 right-5'
+      } z-50 flex flex-col gap-2 max-w-xs w-[calc(100vw-2.5rem)] pointer-events-none transition-all duration-200`}
     >
       <AnimatePresence initial={false}>
         {toasts.map((toast) => {
